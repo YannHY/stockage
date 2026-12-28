@@ -1,0 +1,26 @@
+# Stockage
+
+App macOS (SwiftUI) pour comprendre et libérer l'espace disque.
+
+- **Vue d'ensemble** : capacité réelle (utilisé / purgeable / libre) et répartition par grandes familles (apps, documents, développement, iCloud en local, système…).
+- **Explorer** : n'importe quel dossier ou disque s'ouvre instantanément ; les tailles arrivent au fur et à mesure (reprises de l'analyse quand elle les connaît). Treemap d'un niveau et liste aux couleurs assorties, précédent/suivant, fil d'Ariane, corbeille (⌘O pour choisir un dossier).
+- **Gros fichiers** : tous les fichiers au-delà d'un seuil, filtrables par type, avec suppression.
+- **Nettoyage** : caches, journaux, DerivedData, symboles d'appareils, simulateurs, caches npm/pip/Homebrew…, node_modules et .venv des projets, archives Xcode, Docker, installeurs, vieux téléchargements, sauvegardes iPhone, instantanés Time Machine, corbeille. Chaque catégorie est marquée « Sans risque » ou « À vérifier » ; seules les premières sont présélectionnées.
+
+Rien n'est supprimé sans confirmation, et par défaut tout passe par la corbeille.
+
+## Construire
+
+```sh
+./scripts/build-app.sh            # → build/Stockage.app
+./scripts/build-app.sh --install  # copie aussi dans /Applications
+swift test
+```
+
+Le script signe avec le premier certificat « Apple Development » trouvé (ou `SIGN_IDENTITY=…`), pour que l'accès complet au disque reste accordé d'une compilation à l'autre. Sans certificat, la signature est ad hoc et l'accès est à redonner après chaque build.
+
+## Notes techniques
+
+- Parcours avec `fts(3)` : ne suit pas les liens, reste sur un seul volume, compte les blocs réellement alloués, et ne compte qu'une fois chaque lien physique.
+- L'app interdit la matérialisation des fichiers iCloud non téléchargés (`setiopolicy_np`) : sans cela, l'analyse de `~/Library/Mobile Documents` peut se bloquer pendant le téléchargement.
+- Sans l'accès complet au disque, `~/Library/Containers` et `Group Containers` sont ignorés, pour éviter une rafale de demandes d'autorisation.

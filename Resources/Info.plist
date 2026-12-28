@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>fr</string>
+	<key>CFBundleExecutable</key>
+	<string>Stockage</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.stockage.app</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Stockage</string>
+	<key>CFBundleDisplayName</key>
+	<string>Stockage</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Stockage demande au Finder de vider la corbeille quand vous le lui demandez.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Stockage mesure la place occupée par les fichiers du Bureau.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Stockage mesure la place occupée par vos documents.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Stockage mesure vos téléchargements et repère les installeurs inutiles.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Stockage peut analyser les disques externes que vous choisissez.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Stockage peut analyser les volumes réseau que vous choisissez.</string>
+</dict>
+</plist>
