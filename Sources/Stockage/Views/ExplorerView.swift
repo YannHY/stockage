@@ -39,7 +39,9 @@ struct ExplorerView: View {
                 .disabled(explorer.selection.isEmpty)
                 .help("Mettre la sélection à la corbeille")
             }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
+            if #available(macOS 26.0, *) {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { explorer.reload() } label: { Label("Mesurer à nouveau", systemImage: "arrow.clockwise") }
                     .help("Mesurer à nouveau ce dossier")
