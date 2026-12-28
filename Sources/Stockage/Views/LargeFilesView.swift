@@ -162,17 +162,15 @@ struct LargeFilesView: View {
         }
         .buttonStyle(.borderless)
         .disabled(files.isEmpty)
-        .help(isSelection
-              ? "Copier les fichiers sélectionnés en texte, pour demander à Claude ce qui peut être supprimé"
-              : "Copier la liste en texte, pour demander à Claude ce qui peut être supprimé")
+        .help(isSelection ? "Copier la sélection" : "Copier la liste")
     }
 
-    /// Plain-text listing to paste elsewhere: sizes, dates and full paths (home abbreviated to ~).
+    /// The table's columns as tab-separated text, with the location in full.
     private func report(_ files: [FileNode]) -> String {
-        var lines = ["Taille | Modifié | Chemin"]
+        var lines = ["Nom\tTaille\tModifié\tEmplacement"]
         for file in files {
-            let date = file.modified?.formatted(.iso8601.year().month().day()) ?? "—"
-            lines.append("\(file.size.bytes) | \(date) | \(file.path.abbreviatingHome)")
+            let date = file.modified?.formatted(date: .abbreviated, time: .omitted) ?? "—"
+            lines.append("\(file.name)\t\(file.size.bytes)\t\(date)\t\(file.locationDescription)")
         }
         return lines.joined(separator: "\n")
     }
