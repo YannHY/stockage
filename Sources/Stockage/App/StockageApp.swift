@@ -1,4 +1,5 @@
 import AppKit
+import StockageCore
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {

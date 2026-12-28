@@ -1,31 +1,46 @@
 import Foundation
 import Synchronization
 
-struct ScanOptions: Sendable {
+package struct ScanOptions: Sendable {
     /// Files at least this large get their own node; smaller ones are aggregated.
-    var fileThreshold: Int64 = 1_000_000
+    package var fileThreshold: Int64 = 1_000_000
     /// Directories that are not entered (absolute paths, no trailing slash).
-    var excludedPaths: Set<String> = []
+    package var excludedPaths: Set<String> = []
+
+    package init() {}
+
+    /// Without Full Disk Access, macOS asks for permission once per app
+    /// container: skip them rather than flooding the user with prompts.
+    package init(home: URL, hasFullDiskAccess: Bool) {
+        guard !hasFullDiskAccess else { return }
+        let library = home.appending(path: "Library")
+        excludedPaths = [library.appending(path: "Containers").cleanPath,
+                         library.appending(path: "Group Containers").cleanPath]
+    }
 }
 
 /// Thread-safe progress shared between the scanning thread and the UI.
-final class ScanProgress: Sendable {
-    struct Snapshot: Sendable, Equatable {
-        var files = 0
-        var directories = 0
-        var bytes: Int64 = 0
-        var errors = 0
-        var currentPath = ""
+package final class ScanProgress: Sendable {
+    package struct Snapshot: Sendable, Equatable {
+        package var files = 0
+        package var directories = 0
+        package var bytes: Int64 = 0
+        package var errors = 0
+        package var currentPath = ""
+
+        package init() {}
     }
 
     private let state = Mutex(Snapshot())
     private let cancelled = Atomic<Bool>(false)
 
-    var snapshot: Snapshot { state.withLock { $0 } }
-    var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
-    func cancel() { cancelled.store(true, ordering: .relaxed) }
+    package init() {}
 
-    func add(files: Int, directories: Int, bytes: Int64, errors: Int, currentPath: String) {
+    package var snapshot: Snapshot { state.withLock { $0 } }
+    package var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
+    package func cancel() { cancelled.store(true, ordering: .relaxed) }
+
+    package func add(files: Int, directories: Int, bytes: Int64, errors: Int, currentPath: String) {
         state.withLock {
             $0.files += files
             $0.directories += directories
@@ -36,14 +51,16 @@ final class ScanProgress: Sendable {
     }
 }
 
-struct ScanFailure: LocalizedError {
-    let message: String
-    var errorDescription: String? { message }
+package struct ScanFailure: LocalizedError {
+    package let message: String
+    package var errorDescription: String? { message }
+
+    package init(message: String) { self.message = message }
 }
 
 /// Walks the file system with fts(3): fast, does not follow symlinks, stays on
 /// one volume, and counts allocated blocks (the real space used on disk).
-enum DiskScanner {
+package enum DiskScanner {
     private static let ftsOptions = FTS_PHYSICAL | FTS_XDEV | FTS_NOCHDIR
     /// st_flags bit of iCloud / File Provider items whose content is not on this Mac.
     private static let datalessFlag: UInt32 = 0x4000_0000 // SF_DATALESS
@@ -51,9 +68,16 @@ enum DiskScanner {
     /// Listing an iCloud folder that is not downloaded makes macOS fetch it,
     /// which can block a scan for minutes. Turn that off for the whole app:
     /// such folders then fail fast instead, and take no local space anyway.
-    static func disableDatalessMaterialization() {
+    package static func disableDatalessMaterialization() {
         _ = setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS,
                            IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
+    }
+
+    /// The data volume is mounted in /System/Volumes/Data, and its folders also show up
+    /// as /Users, /Applications… From the root it would count twice, and /System would
+    /// seem to hold everything.
+    static func isDuplicateDataVolume(_ path: String, scanRoot: String) -> Bool {
+        path == "/System/Volumes/Data" && (scanRoot == "/" || scanRoot == "/System")
     }
 
     private static func isDataless(_ st: stat) -> Bool {
@@ -100,9 +124,10 @@ enum DiskScanner {
         }
     }
 
-    static func buildTree(root: URL, options: ScanOptions, progress: ScanProgress) throws -> FileNode {
+    package static func buildTree(root: URL, options: ScanOptions, progress: ScanProgress) throws -> FileNode {
         let rootPath = root.cleanPath
-        return try withFTS(rootPath) { fts in
+        // The root may be a link, such as /tmp: follow that one only.
+        return try withFTS(rootPath, options: ftsOptions | FTS_COMFOLLOW) { fts in
             var stack: [DirectoryBuilder] = []
             var result: FileNode?
             var seenInodes = Set<UInt64>()
@@ -139,7 +164,7 @@ enum DiskScanner {
                     let name = level == 0 ? path : String(cString: e.fts_path + (Int(e.fts_pathlen) - Int(e.fts_namelen)))
                     let builder = DirectoryBuilder(name: name, level: level, ownSize: Int64(st.st_blocks) * 512,
                                                    modified: Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec)))
-                    if level > 0 && options.excludedPaths.contains(path) {
+                    if level > 0 && (options.excludedPaths.contains(path) || isDuplicateDataVolume(path, scanRoot: rootPath)) {
                         builder.excluded = true
                         fts_set(fts, entry, FTS_SKIP)
                     } else if isDataless(st) {
@@ -192,7 +217,7 @@ enum DiskScanner {
     }
 
     /// Space actually allocated on disk by a file or folder (like `du -s`).
-    static func allocatedSize(of url: URL, cancel: ScanProgress? = nil) -> Int64 {
+    package static func allocatedSize(of url: URL, cancel: ScanProgress? = nil) -> Int64 {
         let path = url.cleanPath
         return (try? withFTS(path) { fts in
             var total: Int64 = 0
@@ -203,7 +228,14 @@ enum DiskScanner {
                 switch Int32(e.fts_info) {
                 case FTS_D, FTS_F, FTS_SL, FTS_SLNONE, FTS_DEFAULT:
                     let st = e.fts_statp.pointee
-                    if Int32(e.fts_info) == FTS_D && isDataless(st) { fts_set(fts, entry, FTS_SKIP) }
+                    if Int32(e.fts_info) == FTS_D {
+                        // Paths are only built near the root, where the data volume is.
+                        if e.fts_level <= 3, isDuplicateDataVolume(String(cString: e.fts_path), scanRoot: path) {
+                            fts_set(fts, entry, FTS_SKIP)
+                            continue
+                        }
+                        if isDataless(st) { fts_set(fts, entry, FTS_SKIP) }
+                    }
                     if Int32(e.fts_info) != FTS_D, st.st_nlink > 1, !seenInodes.insert(st.st_ino).inserted { continue }
                     total += Int64(st.st_blocks) * 512
                 default:
@@ -217,7 +249,7 @@ enum DiskScanner {
     /// Finds directories matching `match` under the given roots without entering
     /// them (used to spot node_modules, .venv, .build…). Hidden folders, packages
     /// and ~/Library are skipped.
-    static func findDirectories(roots: [String], maxDepth: Int,
+    package static func findDirectories(roots: [String], maxDepth: Int,
                                 match: (_ name: String, _ path: String) -> Bool) -> [String] {
         var found: [String] = []
         let skippedNames: Set<String> = ["Library", ".git", ".Trash", "Applications"]
@@ -245,12 +277,12 @@ enum DiskScanner {
         return found
     }
 
-    private static func withFTS<T>(_ path: String, _ body: (UnsafeMutablePointer<FTS>) throws -> T) throws -> T {
+    private static func withFTS<T>(_ path: String, options: Int32 = ftsOptions, _ body: (UnsafeMutablePointer<FTS>) throws -> T) throws -> T {
         guard let cPath = strdup(path) else { throw ScanFailure(message: "Mémoire insuffisante.") }
         defer { free(cPath) }
         var argv: [UnsafeMutablePointer<CChar>?] = [cPath, nil]
         let opened = argv.withUnsafeMutableBufferPointer { buffer in
-            fts_open(buffer.baseAddress, ftsOptions, nil)
+            fts_open(buffer.baseAddress, options, nil)
         }
         guard let fts = opened else { throw ScanFailure(message: "Impossible d'ouvrir « \(path.abbreviatingHome) ».") }
         defer { fts_close(fts) }

@@ -42,13 +42,19 @@ stockage large ~         # plus gros fichiers
 stockage cleanup list    # ce qui peut être nettoyé
 ```
 
-Ajoutez `--json` pour une sortie lisible par un script.
+Ajoutez `--json` pour une sortie lisible par un script. `stockage --help` présente toutes les options.
 
-Pour le connecter à Claude Code par MCP :
+Un agent peut aussi s'en servir par MCP, et répondre à des questions comme « Qu'est-ce qui prend le plus de place dans ma Bibliothèque ? ». Pour le connecter à Claude Code :
 
 ```sh
 claude mcp add --scope user stockage -- /Applications/Stockage.app/Contents/Helpers/stockage mcp
 ```
+
+Bon à savoir :
+
+- La première analyse du dossier personnel prend environ une minute. L'agent la réutilise ensuite pendant 15 minutes.
+- L'accès complet au disque doit être accordé au terminal ou à l'app qui lance l'outil. Sans lui, les données protégées des apps ne sont pas comptées, et l'outil le signale.
+- Pour nettoyer, passez par l'app.
 
 ## Installation
 

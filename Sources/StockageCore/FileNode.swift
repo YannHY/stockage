@@ -5,22 +5,22 @@ import Foundation
 /// a single "others" node per directory to keep memory low.
 ///
 /// Built off the main thread, then only read or mutated on the main actor.
-final class FileNode: Identifiable, Hashable, @unchecked Sendable {
-    enum Kind: UInt8, Sendable {
+package final class FileNode: Identifiable, Hashable, @unchecked Sendable {
+    package enum Kind: UInt8, Sendable {
         case directory
         case file
         case others
     }
 
-    let name: String
-    let kind: Kind
-    let modified: Date?
-    private(set) var size: Int64
-    private(set) var itemCount: Int
-    private(set) var children: [FileNode]
-    weak var parent: FileNode?
+    package let name: String
+    package let kind: Kind
+    package let modified: Date?
+    package private(set) var size: Int64
+    package private(set) var itemCount: Int
+    package private(set) var children: [FileNode]
+    package weak var parent: FileNode?
 
-    init(name: String, kind: Kind, size: Int64, modified: Date?, itemCount: Int, children: [FileNode] = []) {
+    package init(name: String, kind: Kind, size: Int64, modified: Date?, itemCount: Int, children: [FileNode] = []) {
         self.name = name
         self.kind = kind
         self.size = size
@@ -30,22 +30,22 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
         for child in children { child.parent = self }
     }
 
-    static func == (lhs: FileNode, rhs: FileNode) -> Bool { lhs === rhs }
-    func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+    package static func == (lhs: FileNode, rhs: FileNode) -> Bool { lhs === rhs }
+    package func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 
-    var isDirectory: Bool { kind == .directory }
+    package var isDirectory: Bool { kind == .directory }
     /// False for the synthetic "others" node, which is not a real item on disk.
-    var isReal: Bool { kind != .others }
+    package var isReal: Bool { kind != .others }
 
-    var url: URL {
+    package var url: URL {
         guard let parent else { return URL(filePath: name, directoryHint: .isDirectory) }
         if kind == .others { return parent.url }
         return parent.url.appending(path: name, directoryHint: kind == .directory ? .isDirectory : .notDirectory)
     }
 
-    var path: String { url.cleanPath }
+    package var path: String { url.cleanPath }
 
-    var displayName: String {
+    package var displayName: String {
         switch kind {
         case .others:
             return itemCount == 1 ? "1 petit fichier" : "\(itemCount.formatted()) petits fichiers"
@@ -56,14 +56,14 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
         }
     }
 
-    var modifiedOrDistant: Date { modified ?? .distantPast }
+    package var modifiedOrDistant: Date { modified ?? .distantPast }
 
     /// Folder that holds this item, with the home folder shortened to "~".
-    var locationDescription: String {
+    package var locationDescription: String {
         (parent?.path ?? path).abbreviatingHome
     }
 
-    var ancestors: [FileNode] {
+    package var ancestors: [FileNode] {
         var chain: [FileNode] = []
         var current: FileNode? = self
         while let node = current {
@@ -73,7 +73,7 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
         return chain.reversed()
     }
 
-    func isDescendant(of other: FileNode) -> Bool {
+    package func isDescendant(of other: FileNode) -> Bool {
         var current = parent
         while let node = current {
             if node === other { return true }
@@ -83,7 +83,7 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     }
 
     /// Finds a descendant by a relative path such as "Library/Caches".
-    func descendant(_ relativePath: String) -> FileNode? {
+    package func descendant(_ relativePath: String) -> FileNode? {
         var current: FileNode? = self
         for component in relativePath.split(separator: "/") {
             current = current?.children.first { $0.kind == .directory && $0.name == component }
@@ -93,7 +93,7 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
 
     /// Finds the node for an absolute path below this root (folders, or files
     /// big enough to be tracked individually).
-    func node(atPath target: String) -> FileNode? {
+    package func node(atPath target: String) -> FileNode? {
         let rootPath = path
         if target == rootPath { return self }
         let prefix = rootPath == "/" ? "/" : rootPath + "/"
@@ -109,7 +109,7 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
 
     /// Every individually tracked file of at least `minSize` bytes.
     /// Children are sorted by size, so whole subtrees are skipped early.
-    func files(minSize: Int64) -> [FileNode] {
+    package func files(minSize: Int64) -> [FileNode] {
         var result: [FileNode] = []
         var stack: [FileNode] = [self]
         while let node = stack.popLast() {
@@ -126,7 +126,7 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     }
 
     /// Removes a child (after it was deleted on disk) and updates sizes up the chain.
-    func remove(_ child: FileNode) {
+    package func remove(_ child: FileNode) {
         guard let index = children.firstIndex(where: { $0 === child }) else { return }
         children.remove(at: index)
         child.parent = nil
@@ -141,7 +141,7 @@ final class FileNode: Identifiable, Hashable, @unchecked Sendable {
 
 extension URL {
     /// Absolute path without percent-encoding and without a trailing slash.
-    var cleanPath: String {
+    package var cleanPath: String {
         let raw = standardizedFileURL.path(percentEncoded: false)
         if raw.count > 1 && raw.hasSuffix("/") { return String(raw.dropLast()) }
         return raw
@@ -149,10 +149,10 @@ extension URL {
 }
 
 extension String {
-    var abbreviatingHome: String { (self as NSString).abbreviatingWithTildeInPath }
+    package var abbreviatingHome: String { (self as NSString).abbreviatingWithTildeInPath }
 }
 
 extension Int64 {
     /// "12,3 Go" — decimal units, like the Finder.
-    var bytes: String { formatted(.byteCount(style: .file)) }
+    package var bytes: String { formatted(.byteCount(style: .file)) }
 }

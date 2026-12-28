@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import StockageCore
 
 struct ExplorerItem: Identifiable, Hashable, Sendable {
     let url: URL
