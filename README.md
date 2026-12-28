@@ -24,8 +24,6 @@ Rien n'est supprimé sans votre confirmation.
 
 ## CLI et MCP
 
-> Disponibles à partir de la prochaine version : la 1.0 ne les contient pas encore.
-
 Un outil `stockage` est inclus dans l'app, pour le terminal et les agents IA. Il ne fait que lire : il ne peut rien supprimer.
 
 Pour l'utiliser dans le terminal (`~/.local/bin` doit être dans le `PATH`) :
@@ -62,7 +60,7 @@ Bon à savoir :
 2. Ouvrez-le et glissez Stockage dans Applications.
 3. Pour tout mesurer, autorisez Stockage dans Réglages Système > Confidentialité et sécurité > Accès complet au disque.
 
-La version 1.0 demande macOS 26 ou ultérieur. Les suivantes fonctionneront à partir de macOS 15.
+Stockage fonctionne à partir de macOS 15, sur Apple silicon et Intel.
 
 Pour compiler l'app vous-même :
 
