@@ -127,7 +127,7 @@ struct Arguments: Equatable {
         stockage — analyse l'espace disque, en lecture seule : cette commande ne supprime rien.
 
         Utilisation :
-          stockage status                       espace utilisé, purgeable et libre
+          stockage status                       espace utilisé et disponible
           stockage scan [dossier]               tailles des sous-dossiers (par défaut : ~)
               --depth <n>                       niveaux affichés (1)
           stockage large [dossier]              gros fichiers (par défaut : ~)

@@ -11,7 +11,8 @@ struct Tool {
 
     static let all: [Tool] = [
         Tool(name: "status", title: "État du disque",
-             description: "Espace total, utilisé, purgeable et libre du disque de démarrage. Immédiat.",
+             description: "Espace total, utilisé et disponible (available, le chiffre du Finder) du disque de démarrage. "
+                + "available comprend free, déjà vide, et purgeable, que macOS libère au besoin. Immédiat.",
              words: ["status"], properties: [:]),
         Tool(name: "scan", title: "Tailles des dossiers",
              description: "Taille réelle sur le disque d'un dossier et de ses sous-dossiers, du plus gros au plus petit. "

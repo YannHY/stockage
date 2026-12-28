@@ -34,7 +34,7 @@ ln -s /Applications/Stockage.app/Contents/Helpers/stockage ~/.local/bin/stockage
 ```
 
 ```sh
-stockage status          # espace utilisé et libre
+stockage status          # espace utilisé et disponible
 stockage scan ~          # taille des dossiers
 stockage large ~         # plus gros fichiers
 stockage cleanup list    # ce qui peut être nettoyé

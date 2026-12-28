@@ -63,8 +63,9 @@ struct StatusReport: Report {
         [
             "\(volume) — \(total.bytes)",
             row(used, "utilisés"),
-            row(purgeable, "purgeables"),
-            row(free, "libres"),
+            row(available, "disponibles (comme dans le Finder)"),
+            "            dont \(free.bytes) déjà vides",
+            "            et \(purgeable.bytes) que macOS libère au besoin",
             "Accès complet au disque : \(fullDiskAccess ? "oui" : "non")",
         ].joined(separator: "\n")
     }
