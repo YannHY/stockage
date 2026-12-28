@@ -73,6 +73,13 @@ package enum DiskScanner {
                            IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
     }
 
+    /// The data volume is mounted in /System/Volumes/Data, and its folders also show up
+    /// as /Users, /Applications… From the root it would count twice, and /System would
+    /// seem to hold everything.
+    static func isDuplicateDataVolume(_ path: String, scanRoot: String) -> Bool {
+        path == "/System/Volumes/Data" && (scanRoot == "/" || scanRoot == "/System")
+    }
+
     private static func isDataless(_ st: stat) -> Bool {
         st.st_flags & datalessFlag != 0
     }
@@ -119,7 +126,8 @@ package enum DiskScanner {
 
     package static func buildTree(root: URL, options: ScanOptions, progress: ScanProgress) throws -> FileNode {
         let rootPath = root.cleanPath
-        return try withFTS(rootPath) { fts in
+        // The root may be a link, such as /tmp: follow that one only.
+        return try withFTS(rootPath, options: ftsOptions | FTS_COMFOLLOW) { fts in
             var stack: [DirectoryBuilder] = []
             var result: FileNode?
             var seenInodes = Set<UInt64>()
@@ -156,7 +164,7 @@ package enum DiskScanner {
                     let name = level == 0 ? path : String(cString: e.fts_path + (Int(e.fts_pathlen) - Int(e.fts_namelen)))
                     let builder = DirectoryBuilder(name: name, level: level, ownSize: Int64(st.st_blocks) * 512,
                                                    modified: Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec)))
-                    if level > 0 && options.excludedPaths.contains(path) {
+                    if level > 0 && (options.excludedPaths.contains(path) || isDuplicateDataVolume(path, scanRoot: rootPath)) {
                         builder.excluded = true
                         fts_set(fts, entry, FTS_SKIP)
                     } else if isDataless(st) {
@@ -220,7 +228,14 @@ package enum DiskScanner {
                 switch Int32(e.fts_info) {
                 case FTS_D, FTS_F, FTS_SL, FTS_SLNONE, FTS_DEFAULT:
                     let st = e.fts_statp.pointee
-                    if Int32(e.fts_info) == FTS_D && isDataless(st) { fts_set(fts, entry, FTS_SKIP) }
+                    if Int32(e.fts_info) == FTS_D {
+                        // Paths are only built near the root, where the data volume is.
+                        if e.fts_level <= 3, isDuplicateDataVolume(String(cString: e.fts_path), scanRoot: path) {
+                            fts_set(fts, entry, FTS_SKIP)
+                            continue
+                        }
+                        if isDataless(st) { fts_set(fts, entry, FTS_SKIP) }
+                    }
                     if Int32(e.fts_info) != FTS_D, st.st_nlink > 1, !seenInodes.insert(st.st_ino).inserted { continue }
                     total += Int64(st.st_blocks) * 512
                 default:
@@ -262,12 +277,12 @@ package enum DiskScanner {
         return found
     }
 
-    private static func withFTS<T>(_ path: String, _ body: (UnsafeMutablePointer<FTS>) throws -> T) throws -> T {
+    private static func withFTS<T>(_ path: String, options: Int32 = ftsOptions, _ body: (UnsafeMutablePointer<FTS>) throws -> T) throws -> T {
         guard let cPath = strdup(path) else { throw ScanFailure(message: "Mémoire insuffisante.") }
         defer { free(cPath) }
         var argv: [UnsafeMutablePointer<CChar>?] = [cPath, nil]
         let opened = argv.withUnsafeMutableBufferPointer { buffer in
-            fts_open(buffer.baseAddress, ftsOptions, nil)
+            fts_open(buffer.baseAddress, options, nil)
         }
         guard let fts = opened else { throw ScanFailure(message: "Impossible d'ouvrir « \(path.abbreviatingHome) ».") }
         defer { fts_close(fts) }

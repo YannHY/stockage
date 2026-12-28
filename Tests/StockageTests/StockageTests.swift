@@ -97,6 +97,24 @@ import Testing
         #expect(nested.children.isEmpty)
     }
 
+    @Test func followsALinkGivenAsRoot() throws {
+        let root = try makeFixture()
+        let link = root.deletingLastPathComponent().appending(path: root.lastPathComponent + "-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
+        defer { for url in [link, root] { try? FileManager.default.removeItem(at: url) } }
+        let tree = try DiskScanner.buildTree(root: link, options: ScanOptions(), progress: ScanProgress())
+        #expect(tree.descendant("big") != nil)
+    }
+
+    @Test func dataVolumeIsCountedOnceFromTheRoot() {
+        let data = "/System/Volumes/Data"
+        #expect(DiskScanner.isDuplicateDataVolume(data, scanRoot: "/"))
+        #expect(DiskScanner.isDuplicateDataVolume(data, scanRoot: "/System"))
+        #expect(!DiskScanner.isDuplicateDataVolume(data, scanRoot: "/System/Volumes"))
+        #expect(!DiskScanner.isDuplicateDataVolume(data, scanRoot: data))
+        #expect(!DiskScanner.isDuplicateDataVolume("/System/Volumes/Preboot", scanRoot: "/"))
+    }
+
     @Test func allocatedSizeMatchesTree() throws {
         let root = try makeFixture()
         defer { try? FileManager.default.removeItem(at: root) }

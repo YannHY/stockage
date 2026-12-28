@@ -99,7 +99,11 @@ package struct RunningApps: Sendable {
     package let keys: Set<String>
 
     package static func current() -> RunningApps {
-        let apps = NSWorkspace.shared.runningApplications
+        // NSWorkspace.runningApplications never changes in a process without an
+        // interface, such as the MCP server: ask about each process instead.
+        var pids = [pid_t](repeating: 0, count: Int(max(0, proc_listallpids(nil, 0))) + 64)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
+        let apps = pids.prefix(Int(max(0, count))).compactMap(NSRunningApplication.init(processIdentifier:))
         var keys: Set<String> = []
         for app in apps {
             let candidates = [app.localizedName, app.bundleURL?.deletingPathExtension().lastPathComponent,
