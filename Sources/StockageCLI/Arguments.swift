@@ -148,6 +148,8 @@ struct Arguments: Equatable {
 
         Sans l'accès complet au disque, accordé au terminal ou à l'app qui lance la commande,
         les données protégées des apps sont ignorées ; la sortie le signale.
+
+        Pour les agents IA : \(MCPServer.chartAdvice)
         """
     }
 }

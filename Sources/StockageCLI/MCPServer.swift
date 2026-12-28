@@ -16,7 +16,16 @@ final class MCPServer: Sendable {
         Commencer par status, puis cleanup_list pour ce qui se nettoie, ou scan et large pour comprendre ce qui prend de la place. \
         Les tailles sont en octets (1 Go = 1 000 000 000). Si un outil répond « Analyse en cours », refaire le même appel. \
         Si fullDiskAccess est faux, signaler que les données protégées des apps ne sont pas comptées. \
-        Le nettoyage se fait dans l'app Stockage, par l'utilisateur.
+        Le nettoyage se fait dans l'app Stockage, par l'utilisateur. \
+        \(chartAdvice)
+        """
+
+    /// Also in `stockage --help`, for agents that use the command instead of the server.
+    static let chartAdvice = """
+        Dès qu'une réponse compare plusieurs tailles, l'accompagner d'un graphique sans attendre que l'utilisateur le demande, \
+        si l'interface permet d'en afficher ; sinon, de barres en texte. \
+        Barres horizontales triées pour des dossiers ou des fichiers, barre unique découpée pour l'état du disque. \
+        Ne pas mettre côte à côte un dossier et son propre contenu. Pas de graphique pour un seul chiffre.
         """
 
     private struct State {
