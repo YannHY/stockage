@@ -120,6 +120,13 @@ import Testing
 }
 
 struct CleanupDiscoveryTests {
+    /// Deleting a simulator permanently erases its installed apps and their data.
+    @Test func simulatorsAreNeverLabelledSafe() throws {
+        let category = try #require(CleanupCatalog.all.first { $0.id == "simulators" })
+        #expect(category.risk == .review)
+        #expect(category.action.isAlwaysPermanent)
+    }
+
     @Test func parsesCommandSizes() {
         #expect(SizeText.bytes(in: "==> This operation would free approximately 634.2MB of disk space.",
                                after: "would free approximately", base: 1024) == Int64(634.2 * 1024 * 1024))

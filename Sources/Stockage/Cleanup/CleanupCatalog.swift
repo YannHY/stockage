@@ -161,8 +161,8 @@ enum CleanupCatalog {
         CleanupCategory(
             id: "simulators", group: .developer,
             title: "Simulateurs",
-            explanation: "Les simulateurs indisponibles (runtime supprimé) sont présélectionnés.",
-            symbol: "ipad.and.iphone", risk: .safe, action: .deleteSimulators
+            explanation: "Supprime aussi les apps installées et leurs données, définitivement. Les simulateurs indisponibles (runtime supprimé) sont signalés dans la liste.",
+            symbol: "ipad.and.iphone", risk: .review, action: .deleteSimulators
         ) { ctx in simulators(ctx) },
         CleanupCategory(
             id: "simulator-runtimes", group: .developer,
@@ -328,7 +328,7 @@ enum CleanupCatalog {
                     id: "sim:\(device.udid)", name: "\(device.name) — \(runtimeName)",
                     detail: unavailable ? "Indisponible" : nil, url: dir, size: size,
                     date: device.lastBootedAt.flatMap { iso.date(from: $0) },
-                    payload: device.udid, preselected: unavailable))
+                    payload: device.udid, preselected: false))
             }
         }
         return .items(items.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
