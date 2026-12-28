@@ -210,6 +210,15 @@ struct CleanupDiscoveryTests {
         #expect(throws: UsageError.self) { try Arguments.parse(raw) }
     }
 
+    @Test func barsKeepTheirWidthAndProportions() {
+        #expect(bar(100, of: 100, width: 4) == "████")
+        #expect(bar(50, of: 100, width: 4) == "██  ")
+        #expect(bar(60, of: 100, width: 4) == "██▍ ")
+        #expect(bar(0, of: 100, width: 4) == "    ")
+        #expect(bar(5, of: 0, width: 4) == "    ")
+        #expect(bar(200, of: 100, width: 4) == "████")
+    }
+
     @Test func scanReportCountsWhatItLeavesOut() throws {
         func file(_ name: String, _ size: Int64) -> FileNode {
             FileNode(name: name, kind: .file, size: size, modified: nil, itemCount: 1)
@@ -221,6 +230,8 @@ struct CleanupDiscoveryTests {
         #expect(entry.children?.map(\.path) == ["/racine/sub"])
         #expect(entry.children?.first?.children == nil)
         #expect(entry.omittedCount == 2 && entry.omittedSize == 40)
+        // The largest line fills its bar; the others, and what is left out, follow the same scale.
+        #expect(entry.lines().map { $0.count { $0 == "█" } } == [0, 20, 13])
 
         let large = LargeFilesReport(tree: tree, minSize: 20, kind: .all, name: nil, limit: 1, coverage: Coverage(fullDiskAccess: true))
         #expect(large.count == 2 && large.totalSize == 90)

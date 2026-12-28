@@ -17,6 +17,15 @@ private func omitted(_ count: Int, _ size: Int64, margin: String = "") -> String
     row(size, margin + "… \(count) de plus (--limit pour les voir)")
 }
 
+/// `size` drawn against `largest`, to the eighth of a character, padded so that what follows lines up.
+func bar(_ size: Int64, of largest: Int64, width: Int = 20) -> String {
+    let share = largest > 0 ? min(1, max(0, Double(size) / Double(largest))) : 0
+    let eighths = Int((share * Double(width * 8)).rounded())
+    let partial = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"][eighths % 8]
+    let filled = String(repeating: "█", count: eighths / 8) + partial
+    return filled + String(repeating: " ", count: width - filled.count)
+}
+
 /// How much of the disk the command could really see.
 struct Coverage: Encodable {
     let fullDiskAccess: Bool
@@ -100,7 +109,11 @@ struct ScanReport: Report {
             omittedSize = rest.reduce(0) { $0 + $1.size }
         }
 
-        func lines(indent: Int = 0) -> [String] {
+        /// Bars share one scale, the largest line under the root, so any two can be compared.
+        /// The root has none: it is the whole.
+        func lines(indent: Int = 0, largest: Int64? = nil) -> [String] {
+            let largest = largest ?? max(children?.map(\.size).max() ?? 0, omittedSize)
+            func column(_ size: Int64) -> String { largest > 0 ? bar(size, of: largest) + "  " : "" }
             let label = switch kind {
             case "smallFiles": "\(items) petit\(items > 1 ? "s" : "") fichier\(items > 1 ? "s" : "")"
             case "directory" where indent > 0: (path as NSString).lastPathComponent + "/"
@@ -108,9 +121,11 @@ struct ScanReport: Report {
             default: (path as NSString).lastPathComponent
             }
             let margin = String(repeating: "  ", count: indent)
-            var result = [row(size, margin + label)]
-            for child in children ?? [] { result += child.lines(indent: indent + 1) }
-            if omittedCount > 0 { result.append(omitted(omittedCount, omittedSize, margin: margin + "  ")) }
+            var result = [row(size, column(indent > 0 ? size : 0) + margin + label)]
+            for child in children ?? [] { result += child.lines(indent: indent + 1, largest: largest) }
+            if omittedCount > 0 {
+                result.append(omitted(omittedCount, omittedSize, margin: column(omittedSize) + margin + "  "))
+            }
             return result
         }
     }
