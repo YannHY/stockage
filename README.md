@@ -38,6 +38,24 @@ stockage cleanup list --risk safe               # ce que l'app propose de nettoy
 - L'accès complet au disque est celui du terminal ou de l'app qui lance la commande, pas celui de Stockage. Sans lui, la sortie signale ce qui n'est pas compté.
 - Codes de sortie : 0 réussite, 1 échec, 64 commande mal formée.
 
+### Serveur MCP
+
+`stockage mcp` propose les mêmes commandes aux agents, en lecture seule aussi : `status`, `scan`, `large` et `cleanup_list`. Pour Claude Code :
+
+```sh
+claude mcp add --scope user stockage -- /Applications/Stockage.app/Contents/Helpers/stockage mcp
+```
+
+Pour Claude Desktop, dans `claude_desktop_config.json` :
+
+```json
+{ "mcpServers": { "stockage": { "command": "/Applications/Stockage.app/Contents/Helpers/stockage", "args": ["mcp"] } } }
+```
+
+- Les analyses sont gardées 15 minutes : après `scan ~`, un sous-dossier ou les gros fichiers répondent aussitôt. `refresh: true` force une nouvelle analyse, `analyzedAt` donne la date de celle utilisée.
+- Une analyse de plus de 40 secondes rend la main avec « Analyse en cours » et continue ; le même appel donne ensuite le résultat. Beaucoup de clients abandonnent au bout d'une minute.
+- Protocole écrit à la main, sans dépendance : version 2026-07-28 (`server/discover`), et versions précédentes (`initialize`).
+
 ## Notes techniques
 
 - `StockageCore` (analyse, catalogue de nettoyage) est partagé par l'app et l'outil. Tout ce qui supprime ou modifie reste dans la cible de l'app.

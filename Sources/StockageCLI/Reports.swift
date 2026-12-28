@@ -4,7 +4,7 @@ import StockageCore
 /// What each command prints: encoded as is with --json, or as `text`.
 /// The JSON keys are an interface for scripts and agents: add keys, never rename them.
 /// A value that is not known is absent.
-protocol Report: Encodable {
+protocol Report: Encodable, Sendable {
     var text: String { get }
 }
 
@@ -20,8 +20,12 @@ private func omitted(_ count: Int, _ size: Int64, margin: String = "") -> String
 /// How much of the disk the command could really see.
 struct Coverage: Encodable {
     let fullDiskAccess: Bool
+    /// When and from which folder the sizes were measured: an earlier scan may be reused.
+    var analyzedAt = Date.now
+    var analyzedRoot = ""
     /// Folders left out on purpose because Full Disk Access is missing.
     var skippedPaths: [String] = []
+    /// In the whole of `analyzedRoot`.
     var unreadableItems = 0
 
     var note: String? {
@@ -211,11 +215,13 @@ struct CleanupReport: Report {
     let preselectedSize: Int64
     let categories: [Category]
     let fullDiskAccess: Bool
+    let analyzedAt: Date
 
-    init(categories: [Category], fullDiskAccess: Bool) {
+    init(categories: [Category], fullDiskAccess: Bool, analyzedAt: Date) {
         totalSize = categories.reduce(0) { $0 + $1.totalSize }
         preselectedSize = categories.reduce(0) { $0 + $1.preselectedSize }
         self.categories = categories
+        self.analyzedAt = analyzedAt
         self.fullDiskAccess = fullDiskAccess
     }
 

@@ -9,6 +9,7 @@ struct UsageError: LocalizedError, Equatable {
 /// The command line, parsed and validated before anything runs.
 enum Command: Equatable {
     case help
+    case mcp
     case status
     case scan(path: String, depth: Int)
     case large(path: String, minSize: Int64, kind: FileKindFilter, name: String?)
@@ -81,6 +82,8 @@ struct Arguments: Equatable {
         let verb = words.removeFirst()
         let command: Command
         switch verb {
+        case "mcp":
+            command = .mcp
         case "status":
             command = .status
         case "scan":
@@ -134,8 +137,9 @@ struct Arguments: Equatable {
           stockage cleanup list                 éléments que l'app propose de nettoyer
               --risk <niveau>                   safe (sans risque) ou review (à vérifier)
               --category <id>                   une seule catégorie, plus rapide
+          stockage mcp                          serveur MCP (stdio) pour les agents
 
-        Pour toutes les commandes :
+        Pour toutes les commandes, sauf mcp :
           --json                                sortie JSON : tailles en octets, dates ISO 8601
           --limit <n>                           lignes par liste (20) ; le reste est compté
           --help                                cette aide
