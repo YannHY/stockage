@@ -1,26 +1,67 @@
 # Stockage
 
-App macOS (SwiftUI) pour comprendre et libérer l'espace disque.
+Une app Mac qui montre ce qui occupe votre disque et vous aide à faire de la place.
 
-- **Vue d'ensemble** : capacité réelle (utilisé / purgeable / libre) et répartition par grandes familles (apps, documents, développement, iCloud en local, système…).
-- **Explorer** : n'importe quel dossier ou disque s'ouvre instantanément ; les tailles arrivent au fur et à mesure (reprises de l'analyse quand elle les connaît). Treemap d'un niveau et liste aux couleurs assorties, précédent/suivant, fil d'Ariane, corbeille (⌘O pour choisir un dossier).
-- **Gros fichiers** : tous les fichiers au-delà d'un seuil, filtrables par type, avec suppression.
-- **Nettoyage** : caches des apps, des navigateurs et des apps Electron, caches des apps du Mac App Store, journaux et rapports de diagnostic, pièces jointes de Mail de plus de 30 jours, DerivedData, symboles d'appareils, simulateurs, caches npm/pip/SwiftPM/modules Clang…, `brew cleanup --prune=30`, anciennes versions de Claude Code, dépendances et caches de build des projets (y compris les worktrees des agents), archives Xcode, Docker (cache de build de plus de 7 jours et images sans étiquette), installeurs et firmwares, téléchargements inachevés ou anciens, sauvegardes iPhone, instantanés Time Machine, corbeille. Chaque catégorie est marquée « Sans risque » ou « À vérifier » ; seules les premières sont présélectionnées, et jamais les caches d'une app ouverte.
+## Ce que fait l'app
 
-Rien n'est supprimé sans confirmation, et par défaut tout passe par la corbeille.
+**Vue d'ensemble.** L'espace utilisé et disponible, réparti par grandes familles.
 
-## Construire
+![Vue d'ensemble du disque](docs/captures/vue-ensemble.png)
+
+**Explorer.** Chaque dossier en un coup d'œil : plus le bloc est grand, plus il prend de place.
+
+![Un dossier affiché en blocs proportionnels à leur taille](docs/captures/explorer.png)
+
+**Gros fichiers.** Les fichiers les plus lourds, à filtrer par taille, par type ou par nom.
+
+![Liste des plus gros fichiers](docs/captures/gros-fichiers.png)
+
+**Nettoyage.** Caches, téléchargements oubliés, restes de développement. Chaque catégorie est marquée « Sans risque » ou « À vérifier ».
+
+![Catégories à nettoyer](docs/captures/nettoyage.png)
+
+Rien n'est supprimé sans votre confirmation.
+
+## CLI et MCP
+
+> Disponibles à partir de la prochaine version : la 1.0 ne les contient pas encore.
+
+Un outil `stockage` est inclus dans l'app, pour le terminal et les agents IA. Il ne fait que lire : il ne peut rien supprimer.
+
+Pour l'utiliser dans le terminal (`~/.local/bin` doit être dans le `PATH`) :
 
 ```sh
-./scripts/build-app.sh            # → build/Stockage.app
-./scripts/build-app.sh --install  # copie aussi dans /Applications
-swift test
+mkdir -p ~/.local/bin
+ln -s /Applications/Stockage.app/Contents/Helpers/stockage ~/.local/bin/stockage
 ```
 
-Le script signe avec le premier certificat « Apple Development » trouvé (ou `SIGN_IDENTITY=…`), pour que l'accès complet au disque reste accordé d'une compilation à l'autre. Sans certificat, la signature est ad hoc et l'accès est à redonner après chaque build.
+```sh
+stockage status          # espace utilisé et libre
+stockage scan ~          # taille des dossiers
+stockage large ~         # plus gros fichiers
+stockage cleanup list    # ce qui peut être nettoyé
+```
 
-## Notes techniques
+Ajoutez `--json` pour une sortie lisible par un script.
 
-- Parcours avec `fts(3)` : ne suit pas les liens, reste sur un seul volume, compte les blocs réellement alloués, et ne compte qu'une fois chaque lien physique.
-- L'app interdit la matérialisation des fichiers iCloud non téléchargés (`setiopolicy_np`) : sans cela, l'analyse de `~/Library/Mobile Documents` peut se bloquer pendant le téléchargement.
-- Sans l'accès complet au disque, `~/Library/Containers` et `Group Containers` sont ignorés, pour éviter une rafale de demandes d'autorisation.
+Pour le connecter à Claude Code par MCP :
+
+```sh
+claude mcp add --scope user stockage -- /Applications/Stockage.app/Contents/Helpers/stockage mcp
+```
+
+## Installation
+
+1. Téléchargez le fichier `.dmg` de la [dernière version](https://github.com/YannHY/stockage/releases/latest).
+2. Ouvrez-le et glissez Stockage dans Applications.
+3. Pour tout mesurer, autorisez Stockage dans Réglages Système > Confidentialité et sécurité > Accès complet au disque.
+
+La version 1.0 demande macOS 26 ou ultérieur. Les suivantes fonctionneront à partir de macOS 15.
+
+Pour compiler l'app vous-même :
+
+```sh
+git clone https://github.com/YannHY/stockage.git
+cd stockage
+./scripts/build-app.sh --install
+```
