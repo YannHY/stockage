@@ -1,31 +1,46 @@
 import Foundation
 import Synchronization
 
-struct ScanOptions: Sendable {
+package struct ScanOptions: Sendable {
     /// Files at least this large get their own node; smaller ones are aggregated.
-    var fileThreshold: Int64 = 1_000_000
+    package var fileThreshold: Int64 = 1_000_000
     /// Directories that are not entered (absolute paths, no trailing slash).
-    var excludedPaths: Set<String> = []
+    package var excludedPaths: Set<String> = []
+
+    package init() {}
+
+    /// Without Full Disk Access, macOS asks for permission once per app
+    /// container: skip them rather than flooding the user with prompts.
+    package init(home: URL, hasFullDiskAccess: Bool) {
+        guard !hasFullDiskAccess else { return }
+        let library = home.appending(path: "Library")
+        excludedPaths = [library.appending(path: "Containers").cleanPath,
+                         library.appending(path: "Group Containers").cleanPath]
+    }
 }
 
 /// Thread-safe progress shared between the scanning thread and the UI.
-final class ScanProgress: Sendable {
-    struct Snapshot: Sendable, Equatable {
-        var files = 0
-        var directories = 0
-        var bytes: Int64 = 0
-        var errors = 0
-        var currentPath = ""
+package final class ScanProgress: Sendable {
+    package struct Snapshot: Sendable, Equatable {
+        package var files = 0
+        package var directories = 0
+        package var bytes: Int64 = 0
+        package var errors = 0
+        package var currentPath = ""
+
+        package init() {}
     }
 
     private let state = Mutex(Snapshot())
     private let cancelled = Atomic<Bool>(false)
 
-    var snapshot: Snapshot { state.withLock { $0 } }
-    var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
-    func cancel() { cancelled.store(true, ordering: .relaxed) }
+    package init() {}
 
-    func add(files: Int, directories: Int, bytes: Int64, errors: Int, currentPath: String) {
+    package var snapshot: Snapshot { state.withLock { $0 } }
+    package var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
+    package func cancel() { cancelled.store(true, ordering: .relaxed) }
+
+    package func add(files: Int, directories: Int, bytes: Int64, errors: Int, currentPath: String) {
         state.withLock {
             $0.files += files
             $0.directories += directories
@@ -36,14 +51,16 @@ final class ScanProgress: Sendable {
     }
 }
 
-struct ScanFailure: LocalizedError {
-    let message: String
-    var errorDescription: String? { message }
+package struct ScanFailure: LocalizedError {
+    package let message: String
+    package var errorDescription: String? { message }
+
+    package init(message: String) { self.message = message }
 }
 
 /// Walks the file system with fts(3): fast, does not follow symlinks, stays on
 /// one volume, and counts allocated blocks (the real space used on disk).
-enum DiskScanner {
+package enum DiskScanner {
     private static let ftsOptions = FTS_PHYSICAL | FTS_XDEV | FTS_NOCHDIR
     /// st_flags bit of iCloud / File Provider items whose content is not on this Mac.
     private static let datalessFlag: UInt32 = 0x4000_0000 // SF_DATALESS
@@ -51,7 +68,7 @@ enum DiskScanner {
     /// Listing an iCloud folder that is not downloaded makes macOS fetch it,
     /// which can block a scan for minutes. Turn that off for the whole app:
     /// such folders then fail fast instead, and take no local space anyway.
-    static func disableDatalessMaterialization() {
+    package static func disableDatalessMaterialization() {
         _ = setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS,
                            IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
     }
@@ -100,7 +117,7 @@ enum DiskScanner {
         }
     }
 
-    static func buildTree(root: URL, options: ScanOptions, progress: ScanProgress) throws -> FileNode {
+    package static func buildTree(root: URL, options: ScanOptions, progress: ScanProgress) throws -> FileNode {
         let rootPath = root.cleanPath
         return try withFTS(rootPath) { fts in
             var stack: [DirectoryBuilder] = []
@@ -192,7 +209,7 @@ enum DiskScanner {
     }
 
     /// Space actually allocated on disk by a file or folder (like `du -s`).
-    static func allocatedSize(of url: URL, cancel: ScanProgress? = nil) -> Int64 {
+    package static func allocatedSize(of url: URL, cancel: ScanProgress? = nil) -> Int64 {
         let path = url.cleanPath
         return (try? withFTS(path) { fts in
             var total: Int64 = 0
@@ -217,7 +234,7 @@ enum DiskScanner {
     /// Finds directories matching `match` under the given roots without entering
     /// them (used to spot node_modules, .venv, .build…). Hidden folders, packages
     /// and ~/Library are skipped.
-    static func findDirectories(roots: [String], maxDepth: Int,
+    package static func findDirectories(roots: [String], maxDepth: Int,
                                 match: (_ name: String, _ path: String) -> Bool) -> [String] {
         var found: [String] = []
         let skippedNames: Set<String> = ["Library", ".git", ".Trash", "Applications"]

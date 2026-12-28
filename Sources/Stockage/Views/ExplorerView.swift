@@ -1,3 +1,4 @@
+import StockageCore
 import SwiftUI
 
 struct ExplorerView: View {

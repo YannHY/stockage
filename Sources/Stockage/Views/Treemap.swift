@@ -1,3 +1,4 @@
+import StockageCore
 import SwiftUI
 
 /// Squarified treemap layout (Bruls, Huizing & van Wijk): rectangles stay

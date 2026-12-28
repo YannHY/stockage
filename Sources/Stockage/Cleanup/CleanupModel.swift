@@ -1,4 +1,5 @@
 import Observation
+import StockageCore
 import SwiftUI
 
 @MainActor

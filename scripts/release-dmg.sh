@@ -29,8 +29,9 @@ bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 app="$stage/dmg/Stockage.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$bin/Stockage" "$app/Contents/MacOS/Stockage"
+cp "$bin/stockage-cli" "$app/Contents/Helpers/stockage"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 [ -f Resources/AppIcon.icns ] || swift scripts/make-icon.swift Resources
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
@@ -38,7 +39,9 @@ cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
 print "Stockage $version — $(lipo -archs "$app/Contents/MacOS/Stockage")"
 
-# 2. Signature Developer ID, runtime renforcé.
+# 2. Signature Developer ID, runtime renforcé : l'outil en ligne de commande, puis l'app qui le contient.
+codesign --force --timestamp --options runtime --sign "$identity" \
+    --identifier fr.ralentirtravaux.stockage.cli "$app/Contents/Helpers/stockage"
 codesign --force --timestamp --options runtime --sign "$identity" "$app"
 codesign --verify --strict --verbose=2 "$app"
 

@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import StockageCore
 import SwiftUI
 
 enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
@@ -245,15 +246,7 @@ final class AppModel {
         progress = .init()
         let root = home
         let tracker = ScanProgress()
-        var options = ScanOptions()
-        if !hasFullDiskAccess {
-            // Without Full Disk Access, macOS asks for permission once per app
-            // container: skip them rather than flooding the user with prompts.
-            let library = home.appending(path: "Library")
-            options.excludedPaths = [library.appending(path: "Containers").cleanPath,
-                                     library.appending(path: "Group Containers").cleanPath]
-        }
-        let scanOptions = options
+        let scanOptions = ScanOptions(home: home, hasFullDiskAccess: hasFullDiskAccess)
         let started = Date.now
 
         scanTask = Task { [weak self] in

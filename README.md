@@ -19,7 +19,28 @@ swift test
 
 Le script signe avec le premier certificat « Apple Development » trouvé (ou `SIGN_IDENTITY=…`), pour que l'accès complet au disque reste accordé d'une compilation à l'autre. Sans certificat, la signature est ad hoc et l'accès est à redonner après chaque build.
 
+## Ligne de commande
+
+L'app contient un outil `stockage`, prévu pour les scripts et les agents. Il est **en lecture seule** : le code de suppression n'est pas dans le binaire. Pour l'avoir dans le terminal (`~/.local/bin` doit être dans le `PATH`) :
+
+```sh
+ln -s /Applications/Stockage.app/Contents/Helpers/stockage ~/.local/bin/stockage
+```
+
+```sh
+stockage status                                 # espace utilisé, purgeable, libre
+stockage scan ~/Library --depth 2               # tailles des sous-dossiers
+stockage large ~ --min 1G --type video          # gros fichiers
+stockage cleanup list --risk safe               # ce que l'app propose de nettoyer
+```
+
+- `--json` : tailles en octets, dates ISO 8601, valeurs inconnues absentes. Les listes sont coupées à `--limit` (20) et le reste est toujours compté (`omittedCount`, `omittedSize`).
+- L'accès complet au disque est celui du terminal ou de l'app qui lance la commande, pas celui de Stockage. Sans lui, la sortie signale ce qui n'est pas compté.
+- Codes de sortie : 0 réussite, 1 échec, 64 commande mal formée.
+
 ## Notes techniques
+
+- `StockageCore` (analyse, catalogue de nettoyage) est partagé par l'app et l'outil. Tout ce qui supprime ou modifie reste dans la cible de l'app.
 
 - Parcours avec `fts(3)` : ne suit pas les liens, reste sur un seul volume, compte les blocs réellement alloués, et ne compte qu'une fois chaque lien physique.
 - L'app interdit la matérialisation des fichiers iCloud non téléchargés (`setiopolicy_np`) : sans cela, l'analyse de `~/Library/Mobile Documents` peut se bloquer pendant le téléchargement.

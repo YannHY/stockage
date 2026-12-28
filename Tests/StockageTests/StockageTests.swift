@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 @testable import Stockage
+@testable import StockageCLI
+@testable import StockageCore
 
 @Suite struct SquarifyTests {
     @Test func coversTheWholeRectangleWithoutOverflow() {
@@ -164,5 +166,58 @@ struct CleanupDiscoveryTests {
         #expect(report.cleanedIDs == ["x"])
         #expect(FileManager.default.fileExists(atPath: keep.path))
         #expect(!FileManager.default.fileExists(atPath: a.path) && !FileManager.default.fileExists(atPath: b.path))
+    }
+}
+
+@Suite struct CommandLineTests {
+    @Test func parsesCommands() throws {
+        #expect(try Arguments.parse([]).command == .help)
+        #expect(try Arguments.parse(["scan", "--help"]).command == .help)
+        #expect(try Arguments.parse(["scan"]) == Arguments(command: .scan(path: "~", depth: 1)))
+        #expect(try Arguments.parse(["scan", "/tmp", "--depth=3", "--json", "--limit", "5"])
+            == Arguments(command: .scan(path: "/tmp", depth: 3), json: true, limit: 5))
+        #expect(try Arguments.parse(["large", "--min", "1,5G", "--type", "video", "--name", "clip"]).command
+            == .large(path: "~", minSize: 1_500_000_000, kind: .video, name: "clip"))
+        #expect(try Arguments.parse(["cleanup", "list", "--risk", "safe"]).command == .cleanupList(category: nil, risk: .safe))
+        #expect(try Arguments.parse(["scan", "--", "-odd"]).command == .scan(path: "-odd", depth: 1))
+    }
+
+    /// `cleanup run` must stay unknown: this tool is read-only.
+    @Test(arguments: [
+        ["--json"], ["cleanup"], ["cleanup", "run"], ["trash", "/tmp"], ["scan", "a", "b"], ["scan", "--min", "1G"],
+        ["scan", "--depth", "0"], ["scan", "--depth"], ["large", "--min", "--json"], ["large", "--min", "beaucoup"],
+        ["large", "--type", "pdf"], ["cleanup", "list", "--category", "inconnue"], ["status", "--limit", "x"],
+    ])
+    func rejectsWrongUsage(_ raw: [String]) {
+        #expect(throws: UsageError.self) { try Arguments.parse(raw) }
+    }
+
+    @Test func scanReportCountsWhatItLeavesOut() throws {
+        func file(_ name: String, _ size: Int64) -> FileNode {
+            FileNode(name: name, kind: .file, size: size, modified: nil, itemCount: 1)
+        }
+        let folder = FileNode(name: "sub", kind: .directory, size: 60, modified: nil, itemCount: 1, children: [file("c", 60)])
+        let tree = FileNode(name: "/racine", kind: .directory, size: 100, modified: nil, itemCount: 3,
+                            children: [folder, file("a", 30), file("b", 10)])
+        let entry = ScanReport.Entry(tree, depth: 1, limit: 1)
+        #expect(entry.children?.map(\.path) == ["/racine/sub"])
+        #expect(entry.children?.first?.children == nil)
+        #expect(entry.omittedCount == 2 && entry.omittedSize == 40)
+
+        let large = LargeFilesReport(tree: tree, minSize: 20, kind: .all, name: nil, limit: 1, coverage: Coverage(fullDiskAccess: true))
+        #expect(large.count == 2 && large.totalSize == 90)
+        #expect(large.files.map(\.path) == ["/racine/sub/c"])
+    }
+
+    @Test func cleanupReportSeparatesPreselectedItems() throws {
+        let category = try #require(CleanupCatalog.all.first { $0.id == "simulators" })
+        let items = [CleanupItem(id: "a", name: "A", size: 10, preselected: true),
+                     CleanupItem(id: "b", name: "B", size: nil, preselected: false),
+                     CleanupItem(id: "c", name: "C", size: 5, preselected: false)]
+        let report = CleanupReport.Category(category, .items(items), limit: 2)
+        #expect(report.risk == "review" && report.permanent)
+        #expect(report.totalSize == 15 && report.preselectedSize == 10)
+        #expect(report.items.count == 2 && report.omittedCount == 1 && report.omittedSize == 5)
+        #expect(CleanupReport.Category(category, .unavailable("non"), limit: 2).unavailable == "non")
     }
 }
