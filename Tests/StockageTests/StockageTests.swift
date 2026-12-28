@@ -118,3 +118,44 @@ import Testing
         #expect(!FileKindFilter.other.matches("photo.heic"))
     }
 }
+
+struct CleanupDiscoveryTests {
+    @Test func parsesCommandSizes() {
+        #expect(SizeText.bytes(in: "==> This operation would free approximately 634.2MB of disk space.",
+                               after: "would free approximately", base: 1024) == Int64(634.2 * 1024 * 1024))
+        #expect(SizeText.bytes(in: "Total reclaimed space: 1.5GB", after: "reclaimed space:", base: 1000) == 1_500_000_000)
+        #expect(SizeText.parse("12kB (3%)", base: 1000) == 12_000)
+        #expect(SizeText.parse("0B", base: 1000) == 0)
+        #expect(SizeText.bytes(in: "nothing to do", after: "reclaimed space:", base: 1000) == nil)
+    }
+
+    @Test func keepsCurrentAndNewestToolVersions() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "stockage-tools-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let versions = home.appending(path: ".local/share/claude/versions")
+        try FileManager.default.createDirectory(at: versions, withIntermediateDirectories: true)
+        for name in ["2.1.9", "2.1.10", "2.1.12", "2.1.100"] {
+            try Data(repeating: 1, count: 10_000).write(to: versions.appending(path: name))
+        }
+        let bin = home.appending(path: ".local/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: bin.appending(path: "claude"),
+                                                   withDestinationURL: versions.appending(path: "2.1.12"))
+        let result = CleanupCatalog.oldToolVersions(CleanupContext(home: home, hasFullDiskAccess: false))
+        guard case .items(let items) = result else { Issue.record("unavailable"); return }
+        #expect(Set(items.map(\.name)) == ["Claude Code 2.1.9", "Claude Code 2.1.10"])
+    }
+
+    @Test func removesEveryRemovalURLOfAnItem() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "stockage-remove-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let keep = dir.appending(path: "Caches")
+        let a = keep.appending(path: "a"), b = keep.appending(path: "b")
+        for url in [a, b] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        let item = CleanupItem(id: "x", name: "x", url: keep, size: 1, preselected: true, removalURLs: [a, b])
+        let report = CleanupExecutor.run(.removeItems, items: [item], permanently: true)
+        #expect(report.cleanedIDs == ["x"])
+        #expect(FileManager.default.fileExists(atPath: keep.path))
+        #expect(!FileManager.default.fileExists(atPath: a.path) && !FileManager.default.fileExists(atPath: b.path))
+    }
+}

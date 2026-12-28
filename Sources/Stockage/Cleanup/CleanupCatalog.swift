@@ -12,6 +12,9 @@ struct CleanupItem: Identifiable, Sendable, Hashable {
     /// Extra data for special actions (simulator UDID, snapshot date).
     var payload: String?
     var preselected: Bool
+    /// What actually gets removed when it differs from `url` (several cache
+    /// folders of one app, the contents of a folder that must stay).
+    var removalURLs: [URL]? = nil
 }
 
 enum CleanupRisk: Sendable {
@@ -39,6 +42,7 @@ enum CleanupAction: Sendable {
     case deleteRuntimes
     case deleteSnapshots
     case dockerPrune
+    case brewCleanup
 
     /// Actions that cannot go through the Trash.
     var isAlwaysPermanent: Bool { self != .removeItems }
@@ -71,8 +75,25 @@ enum CleanupCatalog {
     /// Package-manager caches listed under "Développement" rather than with app caches.
     static let developerCacheNames: Set<String> = [
         "Homebrew", "pip", "Yarn", "CocoaPods", "org.swift.swiftpm", "com.apple.dt.Xcode",
-        "go-build", "ms-playwright", "pnpm", "uv",
+        "go-build", "ms-playwright", "pnpm", "uv", "node-gyp", "electron", "pypoetry", "composer",
     ]
+
+    /// System caches that hold state rather than throwaway data: never offered.
+    static let protectedCacheNames: Set<String> = [
+        "com.apple.containermanagerd", "com.apple.homed", "com.apple.HomeKit", "com.apple.ap.adprivacyd",
+        "com.apple.Siri", "com.apple.siri", "com.apple.familycircled", "com.apple.nsurlsessiond",
+        "com.apple.bird", "CloudKit", "com.apple.akd",
+        // Persistent browser profiles used by Playwright's MCP server, logins included.
+        "ms-playwright-mcp",
+    ]
+
+    /// Folders Chromium-based browsers and Electron apps rebuild on launch.
+    static let chromiumCacheNames: Set<String> = [
+        "Code Cache", "GPUCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "GraphiteDawnCache",
+        "GrShaderCache", "ShaderCache",
+    ]
+
+    static let incompleteDownloadExtensions: Set<String> = ["download", "crdownload", "part", "partial", "opdownload"]
 
     static let installerExtensions: Set<String> = ["dmg", "pkg", "mpkg", "xip", "iso", "ipsw"]
 
@@ -83,28 +104,31 @@ enum CleanupCatalog {
             title: "Caches des applications",
             explanation: "Fichiers temporaires que les apps recréent au besoin.",
             symbol: "shippingbox", risk: .safe, action: .removeItems
-        ) { ctx in
-            childItems(of: ctx.home.appending(path: "Library/Caches"), minSize: 5_000_000,
-                       exclude: developerCacheNames, preselected: true, rename: prettyBundleName)
-        },
+        ) { ctx in appCaches(ctx) },
+        CleanupCategory(
+            id: "browser-caches", group: .system,
+            title: "Caches des navigateurs et apps Electron",
+            explanation: "Shaders et code compilé de Chrome, Brave, VS Code, Slack, Discord… recréés au lancement. Les apps ouvertes restent décochées.",
+            symbol: "globe", risk: .safe, action: .removeItems
+        ) { ctx in browserCaches(ctx) },
+        CleanupCategory(
+            id: "container-caches", group: .system,
+            title: "Caches des apps du Mac App Store",
+            explanation: "Les apps « sandboxées » rangent leurs caches dans leur conteneur.",
+            symbol: "square.stack.3d.up", risk: .safe, action: .removeItems
+        ) { ctx in containerCaches(ctx) },
         CleanupCategory(
             id: "logs", group: .system,
             title: "Journaux et rapports de plantage",
             explanation: "Historique technique des apps, utile seulement pour le débogage.",
             symbol: "doc.plaintext", risk: .safe, action: .removeItems
-        ) { ctx in
-            childItems(of: ctx.home.appending(path: "Library/Logs"), minSize: 500_000, preselected: true)
-        },
+        ) { ctx in logs(ctx) },
         CleanupCategory(
             id: "mail-downloads", group: .system,
             title: "Pièces jointes de Mail",
-            explanation: "Copies des pièces jointes ouvertes depuis Mail ; les originaux restent dans les messages.",
+            explanation: "Copies des pièces jointes ouvertes il y a plus de 30 jours ; les originaux restent dans les messages.",
             symbol: "paperclip", risk: .safe, action: .removeItems
-        ) { ctx in
-            guard ctx.hasFullDiskAccess else { return .unavailable(fullDiskAccessRequired) }
-            return childItems(of: ctx.home.appending(path: "Library/Containers/com.apple.mail/Data/Library/Mail Downloads"),
-                              minSize: 100_000, preselected: true)
-        },
+        ) { ctx in mailDownloads(ctx) },
         CleanupCategory(
             id: "snapshots", group: .system,
             title: "Instantanés Time Machine locaux",
@@ -158,13 +182,25 @@ enum CleanupCatalog {
         CleanupCategory(
             id: "dev-caches", group: .developer,
             title: "Caches des gestionnaires de paquets",
-            explanation: "Homebrew, npm, pip, SwiftPM, Gradle… retéléchargés à la demande.",
+            explanation: "npm, pip, SwiftPM, Gradle, modules Clang… retéléchargés ou recompilés à la demande.",
             symbol: "archivebox", risk: .safe, action: .removeItems
         ) { ctx in developerCaches(ctx) },
         CleanupCategory(
+            id: "homebrew", group: .developer,
+            title: "Homebrew",
+            explanation: "Anciennes versions des paquets et téléchargements de plus de 30 jours (brew cleanup --prune=30).",
+            symbol: "mug", risk: .safe, action: .brewCleanup
+        ) { _ in homebrew() },
+        CleanupCategory(
+            id: "tool-versions", group: .developer,
+            title: "Anciennes versions d'outils",
+            explanation: "Versions précédentes gardées par les outils qui se mettent à jour seuls. La version en service est conservée.",
+            symbol: "clock.badge.xmark", risk: .safe, action: .removeItems
+        ) { ctx in oldToolVersions(ctx) },
+        CleanupCategory(
             id: "project-deps", group: .developer,
             title: "Dépendances de projets",
-            explanation: "node_modules, .venv, .build, Pods, target… réinstallables depuis chaque projet.",
+            explanation: "node_modules, .venv, .build, .next, Pods, target, caches de tests… réinstallables ou régénérés depuis chaque projet.",
             symbol: "folder.badge.gearshape", risk: .review, action: .removeItems
         ) { ctx in projectDependencies(ctx) },
         CleanupCategory(
@@ -176,17 +212,23 @@ enum CleanupCatalog {
         CleanupCategory(
             id: "docker", group: .developer,
             title: "Docker",
-            explanation: "Supprime images, conteneurs arrêtés et caches inutilisés (docker system prune). Docker doit être lancé.",
-            symbol: "cube.transparent", risk: .review, action: .dockerPrune
+            explanation: "Cache de build de plus de 7 jours et images sans étiquette. Ne touche ni aux conteneurs, ni aux volumes. Docker doit être lancé.",
+            symbol: "cube.transparent", risk: .safe, action: .dockerPrune
         ) { ctx in docker(ctx) },
 
         // MARK: Fichiers personnels
         CleanupCategory(
             id: "installers", group: .personal,
             title: "Images disque et installeurs",
-            explanation: "Fichiers .dmg, .pkg, .xip… inutiles une fois l'app installée.",
+            explanation: "Fichiers .dmg, .pkg, .xip, firmwares .ipsw et anciens installeurs de macOS, inutiles une fois l'installation faite.",
             symbol: "opticaldiscdrive", risk: .review, action: .removeItems
         ) { ctx in installers(ctx) },
+        CleanupCategory(
+            id: "incomplete-downloads", group: .personal,
+            title: "Téléchargements inachevés",
+            explanation: "Fichiers .download, .crdownload, .part laissés par un téléchargement interrompu.",
+            symbol: "arrow.down.circle.dotted", risk: .safe, action: .removeItems
+        ) { ctx in incompleteDownloads(ctx) },
         CleanupCategory(
             id: "old-downloads", group: .personal,
             title: "Vieux téléchargements",
@@ -338,36 +380,94 @@ enum CleanupCatalog {
 
     static func developerCaches(_ ctx: CleanupContext) -> DiscoverResult {
         let caches: [(String, String)] = [
-            ("Library/Caches/Homebrew", "Homebrew"),
             (".npm/_cacache", "npm"),
             ("Library/Caches/Yarn", "Yarn"),
             ("Library/pnpm/store", "pnpm"),
             (".bun/install/cache", "Bun"),
             ("Library/Caches/pip", "pip"),
             (".cache/uv", "uv"),
+            ("Library/Caches/pypoetry", "Poetry"),
+            ("Library/Caches/composer", "Composer"),
+            (".composer/cache", "Composer"),
+            ("Library/Caches/node-gyp", "node-gyp"),
+            (".cache/node-gyp", "node-gyp"),
+            ("Library/Caches/electron", "Electron (téléchargements)"),
+            (".cache/electron", "Electron (téléchargements)"),
+            (".cache/pre-commit", "pre-commit"),
             ("Library/Caches/org.swift.swiftpm", "Swift Package Manager"),
             ("Library/Caches/CocoaPods", "CocoaPods"),
             ("Library/Caches/com.apple.dt.Xcode", "Xcode"),
             ("Library/Developer/CoreSimulator/Caches", "Simulateurs (caches)"),
             ("Library/Developer/Xcode/UserData/Previews", "Aperçus SwiftUI"),
+            ("Library/Developer/XCTestDevices", "Appareils de test Xcode"),
+            ("Library/Developer/Xcode/Products", "Xcode — Products"),
             (".gradle/caches", "Gradle"),
+            (".gradle/daemon", "Gradle (journaux du démon)"),
             (".cargo/registry/cache", "Cargo"),
             ("Library/Caches/go-build", "Go"),
-            ("Library/Caches/ms-playwright", "Playwright (navigateurs)"),
         ]
         let fm = FileManager.default
-        let items = caches.compactMap { relative, name -> CleanupItem? in
+        var items = caches.compactMap { relative, name -> CleanupItem? in
             let url = ctx.home.appending(path: relative)
             guard fm.fileExists(atPath: url.cleanPath) else { return nil }
             return item(url, name: name, detail: "~/" + relative, preselected: true)
         }
+        // Precompiled Clang modules shared by Xcode and swift build, in /var/folders.
+        if let clang = DarwinDirectory.cache?.appending(path: "clang", directoryHint: .isDirectory),
+           fm.fileExists(atPath: clang.cleanPath) {
+            items.append(item(clang, name: "Modules Clang précompilés", detail: "Recompilés au prochain build", preselected: true))
+        }
         return .items(items.filter { ($0.size ?? 0) >= 1_000_000 }.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
+    }
+
+    static func homebrew() -> DiscoverResult {
+        guard let brew = Shell.find("brew") else { return .items([]) }
+        let output = Shell.run(brew, ["cleanup", "-n", "--prune=30"], environment: brewEnvironment)
+        guard output.succeeded else { return .unavailable("brew cleanup a échoué") }
+        let text = output.stdout + output.stderr
+        // Homebrew counts in binary units (1 KB = 1024 bytes).
+        guard let size = SizeText.bytes(in: text, after: "would free approximately", base: 1024), size > 0 else {
+            return .items([])
+        }
+        let count = text.split(separator: "\n").filter { $0.hasPrefix("Would remove") }.count
+        return .items([CleanupItem(id: "brew-cleanup", name: "Anciennes versions et téléchargements",
+                                   detail: count > 0 ? "\(count) élément\(count > 1 ? "s" : "")" : nil,
+                                   url: nil, size: size, date: nil, payload: nil, preselected: true)])
+    }
+
+    static let brewEnvironment = ["HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ENV_HINTS": "1",
+                                  "HOMEBREW_NO_INSTALL_CLEANUP": "1", "HOMEBREW_NO_COLOR": "1"]
+
+    /// Tools that keep every downloaded release side by side, with the symlink
+    /// that points at the one in use.
+    static let versionedTools: [(name: String, versions: String, link: String)] = [
+        ("Claude Code", ".local/share/claude/versions", ".local/bin/claude"),
+    ]
+
+    static func oldToolVersions(_ ctx: CleanupContext) -> DiscoverResult {
+        let fm = FileManager.default
+        var items: [CleanupItem] = []
+        for tool in versionedTools {
+            let dir = ctx.home.appending(path: tool.versions)
+            guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]),
+                  urls.count > 1 else { continue }
+            let current = ctx.home.appending(path: tool.link).resolvingSymlinksInPath().cleanPath
+            // The newest release is kept too, in case it was installed but not yet switched to.
+            let newest = urls.max { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            for url in urls where url.cleanPath != current && url != newest {
+                items.append(item(url, name: "\(tool.name) \(url.lastPathComponent)", detail: "~/" + tool.versions,
+                                  preselected: true))
+            }
+        }
+        return .items(items.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
     }
 
     static func projectDependencies(_ ctx: CleanupContext) -> DiscoverResult {
         let fm = FileManager.default
         let candidates = ["Developer", "Projects", "Projets", "Code", "code", "src", "dev", "Sites", "GitHub", "repos",
-                          "Documents", "Desktop"]
+                          "Documents", "Desktop",
+                          // Worktrees made by coding agents.
+                          ".codex/worktrees", ".claude/worktrees", ".t3/worktrees"]
         let roots = candidates.map { ctx.home.appending(path: $0).cleanPath }.filter { fm.fileExists(atPath: $0) }
         let paths = DiskScanner.findDirectories(roots: roots, maxDepth: 6) { name, path in
             let parent = (path as NSString).deletingLastPathComponent
@@ -378,14 +478,24 @@ enum CleanupCatalog {
             case ".build": return sibling("Package.swift")
             case "Pods": return sibling("Podfile")
             case "target": return sibling("Cargo.toml")
+            case ".next", ".nuxt", ".turbo", ".parcel-cache", ".svelte-kit", ".angular", ".expo":
+                return sibling("package.json")
+            case ".pytest_cache", ".mypy_cache", ".ruff_cache": return true
+            case ".dart_tool": return sibling("pubspec.yaml")
+            case "DerivedData":
+                let entries = (try? fm.contentsOfDirectory(atPath: parent)) ?? []
+                return entries.contains { $0.hasSuffix(".xcodeproj") || $0.hasSuffix(".xcworkspace") || $0 == "Package.swift" }
             default: return false
             }
         }
         let items = paths.map { path -> CleanupItem in
             let url = URL(filePath: path, directoryHint: .isDirectory)
             let project = url.deletingLastPathComponent()
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            let recent = modified.map { $0 > .now.addingTimeInterval(-7 * 24 * 3600) } ?? false
             return item(url, name: "\(project.lastPathComponent) / \(url.lastPathComponent)",
-                        detail: project.cleanPath.abbreviatingHome, preselected: false)
+                        detail: project.cleanPath.abbreviatingHome + (recent ? " · utilisé cette semaine" : ""),
+                        preselected: false)
         }
         return .items(items.filter { ($0.size ?? 0) >= 1_000_000 }.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
     }
@@ -405,17 +515,38 @@ enum CleanupCatalog {
         return .items(items.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
     }
 
-    static func docker(_ ctx: CleanupContext) -> DiscoverResult {
-        let dataDir = ctx.home.appending(path: "Library/Containers/com.docker.docker")
-        guard ctx.hasFullDiskAccess else {
-            return Shell.find("docker") == nil ? .items([]) : .unavailable(fullDiskAccessRequired)
+    private struct DockerUsage: Decodable {
+        let type: String
+        let reclaimable: String
+        enum CodingKeys: String, CodingKey {
+            case type = "Type", reclaimable = "Reclaimable"
         }
-        guard FileManager.default.fileExists(atPath: dataDir.cleanPath) else { return .items([]) }
-        let disk = dataDir.appending(path: "Data/vms/0/data/Docker.raw")
-        let target = FileManager.default.fileExists(atPath: disk.cleanPath) ? disk : dataDir
-        var entry = item(target, name: "Données Docker inutilisées", detail: "Taille totale du disque virtuel Docker", preselected: false)
-        entry.payload = "docker"
-        return .items([entry])
+    }
+
+    /// Only what Docker rebuilds by itself: build cache older than a week and
+    /// untagged images. Containers, volumes and tagged images are left alone.
+    static func docker(_ ctx: CleanupContext) -> DiscoverResult {
+        guard let docker = Shell.find("docker") else { return .items([]) }
+        let usage = Shell.run(docker, ["system", "df", "--format", "{{json .}}"])
+        guard usage.succeeded else { return .unavailable("Lancez Docker pour l'analyser") }
+        let rows = usage.stdout.split(separator: "\n").compactMap {
+            try? JSONDecoder().decode(DockerUsage.self, from: Data($0.utf8))
+        }
+        var items: [CleanupItem] = []
+        if let build = rows.first(where: { $0.type == "Build Cache" }),
+           let reclaimable = SizeText.parse(build.reclaimable, base: 1000), reclaimable > 0 {
+            items.append(CleanupItem(id: "docker:builder", name: "Cache de build de plus de 7 jours",
+                                     detail: "Jusqu'à \(reclaimable.bytes) ; le cache récent est gardé",
+                                     url: nil, size: nil, date: nil, payload: "builder", preselected: true))
+        }
+        let dangling = Shell.run(docker, ["images", "--filter", "dangling=true", "--quiet"])
+        let count = dangling.stdout.split(separator: "\n").count
+        if dangling.succeeded, count > 0 {
+            items.append(CleanupItem(id: "docker:images", name: "Images sans étiquette",
+                                     detail: "\(count) image\(count > 1 ? "s" : "") remplacée\(count > 1 ? "s" : "") par un build plus récent",
+                                     url: nil, size: nil, date: nil, payload: "images", preselected: true))
+        }
+        return .items(items)
     }
 
     static func localSnapshots() -> DiscoverResult {
@@ -461,6 +592,41 @@ enum CleanupCatalog {
                 items.append(item(url, detail: "~/" + folder, preselected: false))
             }
         }
+        // Full macOS installers left in /Applications after an upgrade.
+        if let apps = try? fm.contentsOfDirectory(at: URL(filePath: "/Applications"), includingPropertiesForKeys: nil) {
+            for url in apps where url.lastPathComponent.hasPrefix("Install macOS") && url.pathExtension == "app" {
+                items.append(item(url, name: url.deletingPathExtension().lastPathComponent, detail: "/Applications",
+                                  preselected: false))
+            }
+        }
+        // iPhone and iPad firmware downloaded by the Finder.
+        let iTunes = ctx.home.appending(path: "Library/iTunes")
+        for folder in (try? fm.contentsOfDirectory(at: iTunes, includingPropertiesForKeys: nil)) ?? []
+        where folder.lastPathComponent.hasSuffix("Software Updates") {
+            for url in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            where url.pathExtension.lowercased() == "ipsw" {
+                items.append(item(url, detail: "~/Library/iTunes", preselected: false))
+            }
+        }
+        return .items(items.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
+    }
+
+    static func incompleteDownloads(_ ctx: CleanupContext) -> DiscoverResult {
+        let fm = FileManager.default
+        let limit = Date.now.addingTimeInterval(-2 * 24 * 3600)
+        var items: [CleanupItem] = []
+        for folder in ["Downloads", "Desktop"] {
+            let dir = ctx.home.appending(path: folder)
+            guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
+            for url in urls where incompleteDownloadExtensions.contains(url.pathExtension.lowercased()) {
+                var entry = item(url, detail: "~/" + folder, preselected: false)
+                // A recent one may still be downloading.
+                let stale = entry.date.map { $0 < limit } ?? true
+                entry.preselected = stale
+                if !stale { entry.detail = "~/\(folder) · peut-être encore en cours" }
+                items.append(entry)
+            }
+        }
         return .items(items.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
     }
 
@@ -479,6 +645,144 @@ enum CleanupCatalog {
             return item(url, detail: "Ajouté le " + added.formatted(date: .abbreviated, time: .omitted), date: added, preselected: false)
         }
         return .items(items.filter { ($0.size ?? 0) > 0 }.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
+    }
+
+    static func appCaches(_ ctx: CleanupContext) -> DiscoverResult {
+        let result = childItems(of: ctx.home.appending(path: "Library/Caches"), minSize: 5_000_000,
+                                exclude: developerCacheNames.union(protectedCacheNames), preselected: true,
+                                rename: prettyBundleName)
+        guard case .items(let items) = result else { return result }
+        let running = RunningApps.current()
+        return .items(items.map { entry in
+            guard let url = entry.url else { return entry }
+            let name = url.lastPathComponent
+            guard running.contains(bundleID: name) || running.matches(folder: entry.name) else { return entry }
+            var copy = entry
+            copy.preselected = false
+            copy.detail = "App ouverte : quittez-la avant de nettoyer"
+            return copy
+        })
+    }
+
+    static func logs(_ ctx: CleanupContext) -> DiscoverResult {
+        let result = childItems(of: ctx.home.appending(path: "Library/Logs"), minSize: 500_000, preselected: true)
+        guard case .items(var items) = result else { return result }
+        // System crash reports are readable and writable by administrators.
+        let reports = URL(filePath: "/Library/Logs/DiagnosticReports", directoryHint: .isDirectory)
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .contentModificationDateKey, .totalFileAllocatedSizeKey]
+        let limit = Date.now.addingTimeInterval(-7 * 24 * 3600)
+        let old = ((try? FileManager.default.contentsOfDirectory(at: reports, includingPropertiesForKeys: Array(keys))) ?? [])
+            .compactMap { url -> (URL, Int64)? in
+                guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
+                      let date = values.contentModificationDate, date < limit else { return nil }
+                return (url, Int64(values.totalFileAllocatedSize ?? 0))
+            }
+        if !old.isEmpty {
+            items.append(CleanupItem(id: "system-diagnostics", name: "Rapports de diagnostic du système",
+                                     detail: "\(old.count) rapports de plus de 7 jours · /Library/Logs/DiagnosticReports",
+                                     url: reports, size: old.reduce(0) { $0 + $1.1 }, date: nil, payload: nil,
+                                     preselected: true, removalURLs: old.map(\.0)))
+        }
+        return .items(items.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
+    }
+
+    static func mailDownloads(_ ctx: CleanupContext) -> DiscoverResult {
+        guard ctx.hasFullDiskAccess else { return .unavailable(fullDiskAccessRequired) }
+        let dir = ctx.home.appending(path: "Library/Containers/com.apple.mail/Data/Library/Mail Downloads")
+        guard FileManager.default.fileExists(atPath: dir.cleanPath) else { return .items([]) }
+        if RunningApps.current().contains(bundleID: "com.apple.mail") {
+            return .unavailable("Quittez Mail pour analyser ses pièces jointes")
+        }
+        let result = childItems(of: dir, minSize: 100_000, preselected: true)
+        guard case .items(let items) = result else { return result }
+        let limit = Date.now.addingTimeInterval(-30 * 24 * 3600)
+        return .items(items.filter { ($0.date ?? .now) < limit })
+    }
+
+    /// Chromium and Electron rebuild these folders on launch. One item per app,
+    /// grouping every profile's caches.
+    static func browserCaches(_ ctx: CleanupContext) -> DiscoverResult {
+        let fm = FileManager.default
+        let support = ctx.home.appending(path: "Library/Application Support")
+        let running = RunningApps.current()
+        let vendorNames = ["Google": "Google Chrome", "BraveSoftware": "Brave", "Microsoft Edge": "Microsoft Edge"]
+        var items: [CleanupItem] = []
+
+        for app in (try? fm.contentsOfDirectory(at: support, includingPropertiesForKeys: nil)) ?? [] {
+            let folder = app.lastPathComponent
+            guard !folder.hasPrefix("com.apple."), !folder.hasPrefix("."), folder != "MobileSync" else { continue }
+            var model: [String] = []
+            let caches = DiskScanner.findDirectories(roots: [app.cleanPath], maxDepth: 4) { name, path in
+                if name == "OptGuideOnDeviceModel" { model.append(path); return true }
+                if chromiumCacheNames.contains(name) { return true }
+                guard name == "Cache" else { return false }
+                // A generic name: only when it sits next to Chromium's own caches.
+                let parent = (path as NSString).deletingLastPathComponent
+                return fm.fileExists(atPath: parent + "/GPUCache") || fm.fileExists(atPath: parent + "/Code Cache")
+            }.filter { !model.contains($0) }
+
+            // Electron apps often use a lowercase folder: "obsidian" → "Obsidian".
+            let name = vendorNames[folder] ?? (folder == folder.lowercased() ? folder.prefix(1).uppercased() + folder.dropFirst() : folder)
+            let isRunning = running.matches(folder: name) || running.matches(folder: folder)
+            let urls = caches.map { URL(filePath: $0, directoryHint: .isDirectory) }
+            let size = urls.reduce(Int64(0)) { $0 + DiskScanner.allocatedSize(of: $1) }
+            if size >= 5_000_000 {
+                items.append(CleanupItem(id: "browser:" + app.cleanPath, name: name,
+                                         detail: isRunning ? "App ouverte : quittez-la avant de nettoyer"
+                                                           : "\(urls.count) dossier\(urls.count > 1 ? "s" : "") de cache",
+                                         url: app, size: size, date: nil, payload: nil,
+                                         preselected: !isRunning, removalURLs: urls))
+            }
+            for path in model {
+                let url = URL(filePath: path, directoryHint: .isDirectory)
+                items.append(item(url, name: "\(name) — modèle d'IA local",
+                                  detail: "Gemini Nano, retéléchargé si une fonction d'IA de Chrome le demande",
+                                  preselected: false))
+            }
+        }
+
+        // Copies of browser bundles macOS keeps to check their signature; they
+        // pile up when the browser updates itself.
+        if let clones = DarwinDirectory.user?.deletingLastPathComponent().appending(path: "X", directoryHint: .isDirectory),
+           let urls = try? fm.contentsOfDirectory(at: clones, includingPropertiesForKeys: nil) {
+            for url in urls where url.lastPathComponent.hasSuffix(".code_sign_clone") {
+                let bundleID = String(url.lastPathComponent.dropLast(".code_sign_clone".count))
+                let appName = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?
+                    .deletingPathExtension().lastPathComponent ?? bundleID
+                let isRunning = running.contains(bundleID: bundleID)
+                items.append(item(url, name: "\(appName) — copies de vérification",
+                                  detail: isRunning ? "App ouverte : quittez-la avant de nettoyer" : "Copies de l'app gardées par macOS",
+                                  preselected: !isRunning))
+            }
+        }
+        return .items(items.filter { ($0.size ?? 0) >= 5_000_000 }.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
+    }
+
+    /// ~/Library/Containers/<app>/Data/Library/Caches. The Caches folder itself
+    /// is part of the container's layout: only its contents are removed.
+    static func containerCaches(_ ctx: CleanupContext) -> DiscoverResult {
+        let fm = FileManager.default
+        let base = ctx.home.appending(path: "Library/Containers")
+        guard ctx.hasFullDiskAccess else {
+            return fm.fileExists(atPath: base.cleanPath) ? .unavailable(fullDiskAccessRequired) : .items([])
+        }
+        let running = RunningApps.current()
+        var items: [CleanupItem] = []
+        for container in (try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)) ?? [] {
+            let bundleID = container.lastPathComponent
+            guard !protectedCacheNames.contains(bundleID), bundleID != "com.docker.docker" else { continue }
+            let caches = container.appending(path: "Data/Library/Caches", directoryHint: .isDirectory)
+            guard let contents = try? fm.contentsOfDirectory(at: caches, includingPropertiesForKeys: nil),
+                  !contents.isEmpty else { continue }
+            let size = DiskScanner.allocatedSize(of: caches)
+            guard size >= 5_000_000 else { continue }
+            let isRunning = running.contains(bundleID: bundleID)
+            items.append(CleanupItem(id: "container:" + bundleID, name: prettyBundleName(container),
+                                     detail: isRunning ? "App ouverte : quittez-la avant de nettoyer" : bundleID,
+                                     url: caches, size: size, date: nil, payload: nil,
+                                     preselected: !isRunning, removalURLs: contents))
+        }
+        return .items(items.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
     }
 
     static func iosBackups(_ ctx: CleanupContext) -> DiscoverResult {
@@ -526,10 +830,13 @@ enum CleanupExecutor {
 
         switch action {
         case .removeItems:
-            let urls = items.compactMap(\.url)
-            let failures = FileOps.remove(urls, permanently: permanently)
+            func targets(_ item: CleanupItem) -> [URL] { item.removalURLs ?? item.url.map { [$0] } ?? [] }
+            let failures = FileOps.remove(items.flatMap(targets), permanently: permanently)
             report.failures = Array(failures.values)
-            succeed(items.filter { $0.url.map { failures[$0] == nil } ?? false })
+            succeed(items.filter { item in
+                let urls = targets(item)
+                return !urls.isEmpty && urls.allSatisfy { failures[$0] == nil }
+            })
             report.usedTrash = !permanently
 
         case .emptyTrash:
@@ -560,11 +867,32 @@ enum CleanupExecutor {
                 report.failures.append("Docker : commande « docker » introuvable.")
                 break
             }
-            let output = Shell.run(docker, ["system", "prune", "-f"])
+            for item in items {
+                let arguments = item.payload == "builder"
+                    ? ["builder", "prune", "--force", "--filter", "until=168h"]
+                    : ["image", "prune", "--force"]
+                let output = Shell.run(docker, arguments)
+                if output.succeeded {
+                    report.cleanedIDs.insert(item.id)
+                    report.cleanedBytes += SizeText.bytes(in: output.stdout, after: "reclaimed space:", base: 1000) ?? 0
+                } else {
+                    report.failures.append("Docker : \(output.message)")
+                }
+            }
+
+        case .brewCleanup:
+            guard let brew = Shell.find("brew") else {
+                report.failures.append("Homebrew : commande « brew » introuvable.")
+                break
+            }
+            let output = Shell.run(brew, ["cleanup", "--prune=30"], environment: CleanupCatalog.brewEnvironment)
             if output.succeeded {
                 report.cleanedIDs.formUnion(items.map(\.id))
+                let text = output.stdout + output.stderr
+                report.cleanedBytes += SizeText.bytes(in: text, after: "has freed approximately", base: 1024)
+                    ?? items.reduce(0) { $0 + ($1.size ?? 0) }
             } else {
-                report.failures.append("Docker : \(output.message)")
+                report.failures.append("Homebrew : \(output.message)")
             }
         }
         return report

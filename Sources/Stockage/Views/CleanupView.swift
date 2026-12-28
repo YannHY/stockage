@@ -220,6 +220,8 @@ private struct CategoryRow: View {
     static func color(for id: String) -> Color {
         switch id {
         case "app-caches": .brown
+        case "browser-caches": Color(red: 0.2, green: 0.55, blue: 0.95)
+        case "container-caches": .mint
         case "logs": .gray
         case "mail-downloads": .blue
         case "snapshots": .teal
@@ -228,11 +230,14 @@ private struct CategoryRow: View {
         case "device-support": .blue
         case "simulators", "simulator-runtimes": .purple
         case "dev-caches": .orange
+        case "homebrew": Color(red: 0.85, green: 0.6, blue: 0.2)
+        case "tool-versions": .gray
         case "project-deps": .green
         case "xcode-archives": .cyan
         case "docker": Color(red: 0.13, green: 0.47, blue: 0.85)
         case "installers": .pink
         case "old-downloads": .green
+        case "incomplete-downloads": .yellow
         case "ios-backups": .red
         default: .accentColor
         }

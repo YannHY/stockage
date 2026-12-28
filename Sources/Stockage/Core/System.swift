@@ -66,10 +66,13 @@ enum Shell {
         }
     }
 
-    static func run(_ executable: String, _ arguments: [String]) -> Output {
+    static func run(_ executable: String, _ arguments: [String], environment: [String: String] = [:]) -> Output {
         let process = Process()
         process.executableURL = URL(filePath: executable)
         process.arguments = arguments
+        if !environment.isEmpty {
+            process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        }
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
         process.standardError = err
@@ -102,6 +105,77 @@ enum Shell {
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         return appleScript("do shell script \"\(escaped)\" with administrator privileges")
+    }
+}
+
+/// Apps open right now: their caches are left unselected, as deleting files
+/// under a running app can make it misbehave.
+struct RunningApps: Sendable {
+    let bundleIDs: Set<String>
+    /// Normalized app names, bundle names and last bundle-ID components:
+    /// "T3 Code (Beta)", "com.t3tools.t3code" → "t3codebeta", "t3code".
+    let keys: Set<String>
+
+    static func current() -> RunningApps {
+        let apps = NSWorkspace.shared.runningApplications
+        var keys: Set<String> = []
+        for app in apps {
+            let candidates = [app.localizedName, app.bundleURL?.deletingPathExtension().lastPathComponent,
+                              app.bundleIdentifier?.split(separator: ".").last.map(String.init)]
+            keys.formUnion(candidates.compactMap { $0.map(normalize) }.filter { $0.count >= 4 })
+        }
+        return RunningApps(bundleIDs: Set(apps.compactMap(\.bundleIdentifier).map { $0.lowercased() }), keys: keys)
+    }
+
+    static func normalize(_ name: String) -> String {
+        String(name.lowercased().unicodeScalars.filter(CharacterSet.alphanumerics.contains))
+    }
+
+    func contains(bundleID: String) -> Bool { bundleIDs.contains(bundleID.lowercased()) }
+
+    /// Loose on purpose: a false match only leaves a cache unselected.
+    /// "t3code-v2" matches T3 Code, "Google" matches Google Chrome.
+    func matches(folder: String) -> Bool {
+        let name = Self.normalize(folder)
+        guard name.count >= 4 else { return keys.contains(name) }
+        return keys.contains { $0 == name || name.hasPrefix($0) || $0.hasPrefix(name) }
+    }
+}
+
+/// Per-user temporary folders under /var/folders.
+enum DarwinDirectory {
+    static var cache: URL? { read(_CS_DARWIN_USER_CACHE_DIR) }
+    static var user: URL? { read(_CS_DARWIN_USER_DIR) }
+
+    private static func read(_ name: Int32) -> URL? {
+        let length = confstr(name, nil, 0)
+        guard length > 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: length)
+        guard confstr(name, &buffer, length) > 0 else { return nil }
+        let path = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return URL(filePath: path, directoryHint: .isDirectory)
+    }
+}
+
+enum SizeText {
+    /// Reads the first size after `marker` in command output, such as
+    /// "would free approximately 634.2MB" (Homebrew) or "reclaimed space: 1.2GB" (Docker).
+    static func bytes(in text: String, after marker: String, base: Double) -> Int64? {
+        guard let range = text.range(of: marker, options: .caseInsensitive) else { return nil }
+        return parse(String(text[range.upperBound...]), base: base)
+    }
+
+    static func parse(_ text: String, base: Double) -> Int64? {
+        guard let match = text.firstMatch(of: #/([0-9]+(?:[.,][0-9]+)?)\s*([kKMGT]?)i?B/#),
+              let value = Double(match.1.replacingOccurrences(of: ",", with: ".")) else { return nil }
+        let exponent: Double = switch match.2.uppercased() {
+        case "K": 1
+        case "M": 2
+        case "G": 3
+        case "T": 4
+        default: 0
+        }
+        return Int64(value * pow(base, exponent))
     }
 }
 
