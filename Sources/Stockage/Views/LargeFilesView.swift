@@ -34,6 +34,7 @@ struct LargeFilesView: View {
     @State private var search = ""
     @State private var selection = Set<FileNode.ID>()
     @State private var sortOrder = [KeyPathComparator(\FileNode.size, order: .reverse)]
+    @State private var justCopied = false
 
     private let thresholds: [(Int64, String)] = [
         (50_000_000, "50 Mo"), (100_000_000, "100 Mo"), (500_000_000, "500 Mo"), (1_000_000_000, "1 Go"),
@@ -119,6 +120,10 @@ struct LargeFilesView: View {
             FileOps.reveal(nodes(for: ids, in: rows).map(\.url))
         }
         .onDeleteCommand { model.requestDeletion(nodes(for: selection, in: rows).map(\.url)) }
+        .onCopyCommand {
+            let selected = nodes(for: selection, in: rows)
+            return selected.isEmpty ? [] : [NSItemProvider(object: report(selected) as NSString)]
+        }
     }
 
     private func footer(_ rows: [FileNode]) -> some View {
@@ -131,6 +136,7 @@ struct LargeFilesView: View {
                  : "\(selected.count) sélectionné\(selected.count > 1 ? "s" : "") · \(selectedTotal.bytes)")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+            copyButton(selected.isEmpty ? rows : selected, isSelection: !selected.isEmpty)
             Spacer()
             Button("Afficher dans le Finder") { FileOps.reveal(selected.map(\.url)) }
                 .disabled(selected.isEmpty)
@@ -138,6 +144,37 @@ struct LargeFilesView: View {
                 .disabled(selected.isEmpty)
         }
         .padding(12)
+    }
+
+    private func copyButton(_ files: [FileNode], isSelection: Bool) -> some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(report(files), forType: .string)
+            justCopied = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                justCopied = false
+            }
+        } label: {
+            Label("Copier la liste", systemImage: justCopied ? "checkmark" : "doc.on.doc")
+                .labelStyle(.iconOnly)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.borderless)
+        .disabled(files.isEmpty)
+        .help(isSelection
+              ? "Copier les fichiers sélectionnés en texte, pour demander à Claude ce qui peut être supprimé"
+              : "Copier la liste en texte, pour demander à Claude ce qui peut être supprimé")
+    }
+
+    /// Plain-text listing to paste elsewhere: sizes, dates and full paths (home abbreviated to ~).
+    private func report(_ files: [FileNode]) -> String {
+        var lines = ["Taille | Modifié | Chemin"]
+        for file in files {
+            let date = file.modified?.formatted(.iso8601.year().month().day()) ?? "—"
+            lines.append("\(file.size.bytes) | \(date) | \(file.path.abbreviatingHome)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func nodes(for ids: Set<FileNode.ID>, in rows: [FileNode]) -> [FileNode] {
