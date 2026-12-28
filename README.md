@@ -22,16 +22,18 @@ Une app Mac qui montre ce qui occupe votre disque et vous aide à faire de la pl
 
 Rien n'est supprimé sans votre confirmation.
 
-## CLI et MCP
+## Dans le terminal : le CLI
 
-Un outil `stockage` est inclus dans l'app, pour le terminal et les agents IA. Il ne fait que lire : il ne peut rien supprimer.
+L'app contient une commande, `stockage`. Elle ne fait que lire : elle ne peut rien supprimer.
 
-Pour l'utiliser dans le terminal (`~/.local/bin` doit être dans le `PATH`) :
+Pour l'installer (`~/.local/bin` doit être dans le `PATH`) :
 
 ```sh
 mkdir -p ~/.local/bin
 ln -s /Applications/Stockage.app/Contents/Helpers/stockage ~/.local/bin/stockage
 ```
+
+Les commandes :
 
 ```sh
 stockage status          # espace utilisé et disponible
@@ -40,19 +42,40 @@ stockage large ~         # plus gros fichiers
 stockage cleanup list    # ce qui peut être nettoyé
 ```
 
+Des options précisent la recherche :
+
+```sh
+stockage scan ~/Library --depth 2            # deux niveaux de sous-dossiers
+stockage large ~ --min 1G --type video       # vidéos de plus de 1 Go
+stockage cleanup list --risk safe            # seulement ce qui est sans risque
+```
+
 Ajoutez `--json` pour une sortie lisible par un script. `stockage --help` présente toutes les options.
 
-Un agent peut aussi s'en servir par MCP, et répondre à des questions comme « Qu'est-ce qui prend le plus de place dans ma Bibliothèque ? ». Pour le connecter à Claude Code :
+Pour tout mesurer, accordez l'accès complet au disque à votre terminal. Sans lui, les données protégées des apps ne sont pas comptées, et la commande le signale.
+
+## Avec un agent IA : le MCP
+
+Le MCP permet à un agent, comme Claude Code, d'interroger Stockage pour répondre à vos questions. Lui non plus ne peut rien supprimer : pour nettoyer, passez par l'app.
+
+Pour le connecter à Claude Code (il n'est pas nécessaire d'installer le CLI) :
 
 ```sh
 claude mcp add --scope user stockage -- /Applications/Stockage.app/Contents/Helpers/stockage mcp
 ```
 
-Bon à savoir :
+Pour un autre agent, ajoutez un serveur MCP local (stdio) avec la commande `/Applications/Stockage.app/Contents/Helpers/stockage` et l'argument `mcp`.
 
-- La première analyse du dossier personnel prend environ une minute. L'agent la réutilise ensuite pendant 15 minutes.
-- L'accès complet au disque doit être accordé au terminal ou à l'app qui lance l'outil. Sans lui, les données protégées des apps ne sont pas comptées, et l'outil le signale.
-- Pour nettoyer, passez par l'app.
+Posez ensuite vos questions normalement :
+
+- « Combien de place me reste-t-il ? »
+- « Qu'est-ce qui prend le plus de place dans ma Bibliothèque ? »
+- « Quelles vidéos de plus de 1 Go ai-je sur mon Mac ? »
+- « Que puis-je nettoyer sans risque ? »
+
+La première analyse du dossier personnel prend environ une minute. L'agent la réutilise ensuite pendant 15 minutes ; demandez-lui de refaire l'analyse si vous avez fait de la place entre-temps.
+
+Pour tout mesurer, accordez l'accès complet au disque à l'app qui lance l'agent : le terminal pour Claude Code, par exemple. Sans lui, les données protégées des apps ne sont pas comptées, et l'agent en est averti.
 
 ## Installation
 
