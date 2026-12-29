@@ -92,3 +92,7 @@ git clone https://github.com/YannHY/stockage.git
 cd stockage
 ./scripts/build-app.sh --install
 ```
+
+## Licence
+
+Stockage est un logiciel libre, créé par Yann Houry et diffusé sous licence [GNU GPL version 3](LICENSE) ou toute version ultérieure. Vous pouvez l'utiliser, l'étudier, le modifier et le redistribuer, à condition de diffuser vos versions modifiées sous la même licence, avec leur code source.

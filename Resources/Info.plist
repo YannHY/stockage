@@ -42,5 +42,7 @@
 	<string>Stockage peut analyser les disques externes que vous choisissez.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>Stockage peut analyser les volumes réseau que vous choisissez.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© Yann Houry. Logiciel libre sous licence GNU GPL v3.</string>
 </dict>
 </plist>
