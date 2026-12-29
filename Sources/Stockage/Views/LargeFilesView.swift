@@ -51,7 +51,8 @@ struct LargeFilesView: View {
                 ForEach(thresholds, id: \.0) { Text($0.1).tag($0.0) }
             }
             .pickerStyle(.segmented)
-            .frame(maxWidth: 340)
+            // Natural width: a cap makes the label wrap instead of the segments shrinking.
+            .fixedSize()
             Picker("Type", selection: $kind) {
                 ForEach(FileKindFilter.allCases) { Text($0.rawValue).tag($0) }
             }
