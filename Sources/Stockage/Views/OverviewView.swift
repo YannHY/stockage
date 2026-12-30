@@ -11,6 +11,7 @@ struct OverviewView: View {
                 if let volume = model.volume { diskCard(volume, categories: categories) }
                 if !model.hasFullDiskAccess { FullDiskAccessBanner() }
                 cleanupSuggestion
+                folderHistory
                 HStack(alignment: .top, spacing: 20) {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle("Catégories")
@@ -106,6 +107,58 @@ struct OverviewView: View {
         }
     }
 
+    // MARK: History
+
+    /// Hidden during a scan: what it shows is about to change.
+    @ViewBuilder
+    private var folderHistory: some View {
+        if model.scanState == .done, let history = model.history {
+            switch history {
+            case .nothingToCompare:
+                Text("Stockage pourra montrer ce qui a changé lors d'une prochaine analyse, à partir de demain.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .card()
+            case .changes(let changes):
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionTitle(changes.title)
+                    changesCard(changes)
+                }
+            }
+        }
+    }
+
+    /// Read-only on purpose: a folder that grew is not a folder to delete.
+    private func changesCard(_ changes: FolderChanges) -> some View {
+        VStack(spacing: 0) {
+            CardRow(title: "Dossier personnel",
+                    subtitle: changes.folders.isEmpty ? "Aucun dossier n'a beaucoup grossi." : nil,
+                    showsDivider: !changes.folders.isEmpty) {
+                IconSquare(symbol: "chart.line.uptrend.xyaxis", color: .teal)
+            } trailing: {
+                Text(changes.totalChange.signedBytes)
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+            }
+            ForEach(Array(changes.folders.enumerated()), id: \.element.path) { index, folder in
+                let url = folder.path.isEmpty ? model.home : model.home.appending(path: folder.path, directoryHint: .isDirectory)
+                CardRow(title: folder.path.isEmpty ? "Départ" : url.lastPathComponent,
+                        subtitle: folder.path.isEmpty ? nil : url.deletingLastPathComponent().cleanPath.abbreviatingHome,
+                        showsDivider: index < changes.folders.count - 1,
+                        action: { model.explore(url) }) {
+                    FileIcon(url: url, size: 30)
+                } trailing: {
+                    Text(folder.growth.signedBytes)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+        }
+        .card()
+    }
+
     // MARK: Lists
 
     private func categoryList(_ categories: [CategoryEntry]) -> some View {
@@ -168,5 +221,21 @@ struct OverviewView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 6)
         }
+    }
+}
+
+extension FolderChanges {
+    /// "Depuis le 3 mars", "Depuis le 1er mars".
+    var title: String {
+        let french = Locale(identifier: "fr_FR")
+        let day = Calendar(identifier: .gregorian).component(.day, from: since)
+        return "Depuis le \(day == 1 ? "1er" : "\(day)") " + since.formatted(.dateTime.month(.wide).locale(french))
+    }
+}
+
+extension Int64 {
+    /// "+ 12,3 Go", "- 4 Go".
+    var signedBytes: String {
+        self == 0 ? bytes : (self > 0 ? "+ " : "- ") + Int64(clamping: magnitude).bytes
     }
 }

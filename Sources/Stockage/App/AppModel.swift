@@ -64,6 +64,12 @@ struct FolderEntry: Identifiable {
     var id: URL { url }
 }
 
+/// What the overview can say about the folders since an earlier scan.
+enum FolderHistory {
+    case nothingToCompare
+    case changes(FolderChanges)
+}
+
 struct DeletionRequest {
     let urls: [URL]
     let size: Int64?
@@ -127,11 +133,20 @@ final class AppModel {
     /// Simulator runtime disk images, stored outside the home folder.
     var simulatorRuntimesSize: Int64?
 
+    /// nil until the current tree has been compared with an earlier snapshot.
+    var history: FolderHistory?
+    var isConfirmingSnapshotErasure = false
+
     var pendingDeletion: DeletionRequest?
     var message: UserMessage?
 
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var started = false
+    @ObservationIgnored private let snapshots = SnapshotStore()
+    /// The snapshot `history` compares the tree with.
+    @ObservationIgnored private var reference: FolderSnapshot?
+    /// Counts erasures, so that a snapshot read just before one is not shown after it.
+    @ObservationIgnored private var erasures = 0
 
     init() {
         explorer = ExplorerModel(url: home)
@@ -246,7 +261,8 @@ final class AppModel {
         progress = .init()
         let root = home
         let tracker = ScanProgress()
-        let scanOptions = ScanOptions(home: home, hasFullDiskAccess: hasFullDiskAccess)
+        let access = hasFullDiskAccess
+        let scanOptions = ScanOptions(home: home, hasFullDiskAccess: access)
         let started = Date.now
 
         scanTask = Task { [weak self] in
@@ -258,28 +274,61 @@ final class AppModel {
             }
             defer { poller.cancel() }
             do {
-                let node = try await withTaskCancellationHandler {
+                let (node, sizes) = try await withTaskCancellationHandler {
                     try await Task.detached(priority: .userInitiated) {
-                        try DiskScanner.buildTree(root: root, options: scanOptions, progress: tracker)
+                        let node = try DiskScanner.buildTree(root: root, options: scanOptions, progress: tracker)
+                        return (node, FolderSnapshot(tree: node, date: .now, hasFullDiskAccess: access))
                     }.value
                 } onCancel: {
                     tracker.cancel()
                 }
+                // Cancelled just as the scan ended: neither shown nor recorded.
+                try Task.checkCancellation()
                 guard let self else { return }
                 let snapshot = tracker.snapshot
                 self.progress = snapshot
                 self.tree = node
                 self.revision += 1
+                self.history = nil
                 self.treeIsStale = false
                 self.scanState = .done
                 self.lastScan = ScanSummary(date: .now, duration: Date.now.timeIntervalSince(started),
                                             files: snapshot.files, errors: snapshot.errors)
                 self.refreshVolumes()
                 self.explorer.scanDidFinish()
+
+                let erasures = self.erasures
+                let reference = await self.snapshots.record(sizes)
+                guard !Task.isCancelled else { return }
+                self.reference = erasures == self.erasures ? reference : nil
+                self.compareWithReference()
             } catch is CancellationError {
                 // A newer scan replaced this one.
             } catch {
                 self?.scanState = .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Compares the tree as it is now, without what was moved to the Trash since the scan.
+    private func compareWithReference() {
+        guard let tree, treeIsHome else { return }
+        guard let reference else {
+            history = .nothingToCompare
+            return
+        }
+        let current = FolderSnapshot(tree: tree, date: .now, hasFullDiskAccess: reference.hasFullDiskAccess)
+        history = .changes(FolderChanges(from: reference, to: current))
+    }
+
+    func eraseSnapshots() {
+        erasures += 1
+        reference = nil
+        if history != nil { history = .nothingToCompare }
+        Task {
+            if await !snapshots.eraseAll() {
+                message = UserMessage(title: "Certains relevés n'ont pas pu être effacés",
+                                      body: "Réessayez depuis le menu Analyse.")
             }
         }
     }
@@ -337,6 +386,7 @@ final class AppModel {
             }
             explorer.didRemove(removed)
             revision += 1
+            if history != nil { compareWithReference() }
             refreshVolumes()
             if !failures.isEmpty {
                 message = UserMessage(title: "Certains éléments n'ont pas pu être mis à la corbeille",
