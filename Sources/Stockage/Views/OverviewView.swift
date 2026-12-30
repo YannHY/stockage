@@ -147,7 +147,7 @@ struct OverviewView: View {
                 CardRow(title: folder.path.isEmpty ? "Départ" : url.lastPathComponent,
                         subtitle: folder.path.isEmpty ? nil : url.deletingLastPathComponent().cleanPath.abbreviatingHome,
                         showsDivider: index < changes.folders.count - 1,
-                        action: { model.explore(url) }) {
+                        action: { showInExplorer(url) }) {
                     FileIcon(url: url, size: 30)
                 } trailing: {
                     Text(folder.growth.signedBytes)
@@ -157,6 +157,12 @@ struct OverviewView: View {
             }
         }
         .card()
+    }
+
+    /// A package, such as a photo library, is shown in its folder: its inner files are not to be browsed.
+    private func showInExplorer(_ url: URL) {
+        let isPackage = (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true
+        model.explore(isPackage ? url.deletingLastPathComponent() : url)
     }
 
     // MARK: Lists
