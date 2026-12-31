@@ -635,16 +635,18 @@ package enum CleanupCatalog {
         return .items(items.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
     }
 
-    package static func oldDownloads(_ ctx: CleanupContext) -> DiscoverResult {
+    package static func oldDownloads(_ ctx: CleanupContext, now: Date = .now) -> DiscoverResult {
         let dir = ctx.home.appending(path: "Downloads")
         let keys: Set<URLResourceKey> = [.addedToDirectoryDateKey, .contentModificationDateKey]
         guard let urls = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: Array(keys),
                                                                        options: [.skipsHiddenFiles]) else {
             return FileManager.default.fileExists(atPath: dir.cleanPath) ? .unavailable("Accès refusé") : .items([])
         }
-        let limit = Date.now.addingTimeInterval(-90 * 24 * 3600)
+        let limit = now.addingTimeInterval(-90 * 24 * 3600)
         let items = urls.compactMap { url -> CleanupItem? in
-            guard !installerExtensions.contains(url.pathExtension.lowercased()) else { return nil }
+            // Installers and incomplete downloads have their own category.
+            let ext = url.pathExtension.lowercased()
+            guard !installerExtensions.contains(ext), !incompleteDownloadExtensions.contains(ext) else { return nil }
             let values = try? url.resourceValues(forKeys: keys)
             guard let added = values?.addedToDirectoryDate ?? values?.contentModificationDate, added < limit else { return nil }
             return item(url, detail: "Ajouté le " + added.formatted(date: .abbreviated, time: .omitted), date: added, preselected: false)
