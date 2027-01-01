@@ -34,8 +34,6 @@ package final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     package func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
 
     package var isDirectory: Bool { kind == .directory }
-    /// False for the synthetic "others" node, which is not a real item on disk.
-    package var isReal: Bool { kind != .others }
 
     package var url: URL {
         guard let parent else { return URL(filePath: name, directoryHint: .isDirectory) }
@@ -45,41 +43,11 @@ package final class FileNode: Identifiable, Hashable, @unchecked Sendable {
 
     package var path: String { url.cleanPath }
 
-    package var displayName: String {
-        switch kind {
-        case .others:
-            return itemCount == 1 ? "1 petit fichier" : "\(itemCount.formatted()) petits fichiers"
-        case .directory where parent == nil:
-            return FileManager.default.displayName(atPath: name)
-        default:
-            return name
-        }
-    }
-
     package var modifiedOrDistant: Date { modified ?? .distantPast }
 
     /// Folder that holds this item, with the home folder shortened to "~".
     package var locationDescription: String {
         (parent?.path ?? path).abbreviatingHome
-    }
-
-    package var ancestors: [FileNode] {
-        var chain: [FileNode] = []
-        var current: FileNode? = self
-        while let node = current {
-            chain.append(node)
-            current = node.parent
-        }
-        return chain.reversed()
-    }
-
-    package func isDescendant(of other: FileNode) -> Bool {
-        var current = parent
-        while let node = current {
-            if node === other { return true }
-            current = node.parent
-        }
-        return false
     }
 
     /// Finds a descendant by a relative path such as "Library/Caches".

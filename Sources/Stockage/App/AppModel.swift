@@ -95,8 +95,6 @@ struct UserMessage: Identifiable {
 
 struct ScanSummary {
     let date: Date
-    let duration: TimeInterval
-    let files: Int
     let errors: Int
 }
 
@@ -280,7 +278,6 @@ final class AppModel {
         let tracker = ScanProgress()
         let access = hasFullDiskAccess
         let scanOptions = ScanOptions(home: home, hasFullDiskAccess: access)
-        let started = Date.now
 
         scanTask = Task { [weak self] in
             let poller = Task { @MainActor [weak self] in
@@ -309,8 +306,7 @@ final class AppModel {
                 self.history = nil
                 self.treeIsStale = false
                 self.scanState = .done
-                self.lastScan = ScanSummary(date: .now, duration: Date.now.timeIntervalSince(started),
-                                            files: snapshot.files, errors: snapshot.errors)
+                self.lastScan = ScanSummary(date: .now, errors: snapshot.errors)
                 self.refreshVolumes()
                 self.explorer.scanDidFinish()
 

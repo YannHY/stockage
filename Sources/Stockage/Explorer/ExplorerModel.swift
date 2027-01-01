@@ -9,7 +9,6 @@ struct ExplorerItem: Identifiable, Hashable, Sendable {
     let isPackage: Bool
     /// nil while a folder is still being measured.
     var size: Int64?
-    let modified: Date?
 
     var id: URL { url }
     var canEnter: Bool { isDirectory && !isPackage }
@@ -45,7 +44,6 @@ final class ExplorerModel {
         url.cleanPath == "/" ? (VolumeInfo.read()?.name ?? "Macintosh HD") : FileManager.default.displayName(atPath: url.cleanPath)
     }
 
-    var isMeasuring: Bool { isListing || pending > 0 }
     var totalSize: Int64 { items.reduce(Int64(0)) { $0 + ($1.size ?? 0) } }
     var canGoBack: Bool { !backStack.isEmpty }
     var canGoForward: Bool { !forwardStack.isEmpty }
@@ -99,10 +97,6 @@ final class ExplorerModel {
         backStack.append(url)
         url = next
         load()
-    }
-
-    func goUp() {
-        if let parentURL { go(to: parentURL) }
     }
 
     /// Measures the current folder again, ignoring every cached size below it.
@@ -203,7 +197,7 @@ final class ExplorerModel {
 
     nonisolated private static func list(_ url: URL) -> Result<[ExplorerItem], Error> {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey,
-                                      .fileAllocatedSizeKey, .contentModificationDateKey]
+                                      .fileAllocatedSizeKey]
         do {
             let urls = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys)
             return .success(urls.map { child in
@@ -212,8 +206,7 @@ final class ExplorerModel {
                 let isDirectory = !isLink && (values?.isDirectory ?? false)
                 let fileSize = Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
                 return ExplorerItem(url: child, name: child.lastPathComponent, isDirectory: isDirectory,
-                                    isPackage: values?.isPackage ?? false, size: isDirectory ? nil : fileSize,
-                                    modified: values?.contentModificationDate)
+                                    isPackage: values?.isPackage ?? false, size: isDirectory ? nil : fileSize)
             })
         } catch {
             return .failure(error)
