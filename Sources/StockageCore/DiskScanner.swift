@@ -216,8 +216,9 @@ package enum DiskScanner {
         }
     }
 
-    /// Space actually allocated on disk by a file or folder (like `du -s`).
-    package static func allocatedSize(of url: URL, cancel: ScanProgress? = nil) -> Int64 {
+    /// Space actually allocated on disk by a file or folder (like `du -s`), without
+    /// the folders in `excludedPaths`. `url` itself is always measured.
+    package static func allocatedSize(of url: URL, excludedPaths: Set<String> = [], cancel: ScanProgress? = nil) -> Int64 {
         let path = url.cleanPath
         return (try? withFTS(path) { fts in
             var total: Int64 = 0
@@ -229,10 +230,13 @@ package enum DiskScanner {
                 case FTS_D, FTS_F, FTS_SL, FTS_SLNONE, FTS_DEFAULT:
                     let st = e.fts_statp.pointee
                     if Int32(e.fts_info) == FTS_D {
-                        // Paths are only built near the root, where the data volume is.
-                        if e.fts_level <= 3, isDuplicateDataVolume(String(cString: e.fts_path), scanRoot: path) {
-                            fts_set(fts, entry, FTS_SKIP)
-                            continue
+                        // Paths are only built near the root, where the data volume is, or to compare them.
+                        if e.fts_level <= 3 || !excludedPaths.isEmpty {
+                            let current = String(cString: e.fts_path)
+                            if isDuplicateDataVolume(current, scanRoot: path) || (e.fts_level > 0 && excludedPaths.contains(current)) {
+                                fts_set(fts, entry, FTS_SKIP)
+                                continue
+                            }
                         }
                         if isDataless(st) { fts_set(fts, entry, FTS_SKIP) }
                     }
