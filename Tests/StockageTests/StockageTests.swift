@@ -192,6 +192,18 @@ struct CleanupDiscoveryTests {
         #expect(Set(incomplete.map(\.name)) == ["film.mp4.crdownload", "archive.zip.PART"])
     }
 
+    /// "Code" and "code" are both looked into: one folder on most disks.
+    @Test func listsProjectDependenciesOnlyOnce() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "stockage-projets-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let modules = home.appending(path: "Code/Exemple/node_modules")
+        try FileManager.default.createDirectory(at: modules, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 2_000_000).write(to: modules.appending(path: "a.bin"))
+        let result = CleanupCatalog.projectDependencies(CleanupContext(home: home, hasFullDiskAccess: false))
+        guard case .items(let items) = result else { Issue.record("unavailable"); return }
+        #expect(items.map(\.name) == ["Exemple / node_modules"])
+    }
+
     @Test func removesEveryRemovalURLOfAnItem() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "stockage-remove-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }

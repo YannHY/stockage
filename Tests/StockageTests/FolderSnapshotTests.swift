@@ -164,6 +164,18 @@ private func snapshot(daysAgo: Int = 0, access: Bool = true, total: Int64 = 0, _
         #expect(await store.record(snapshot())?.date == snapshot(daysAgo: 2).date)
     }
 
+    @Test func saysWhenSnapshotsCannotBeErased() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // No folder yet: nothing to erase.
+        #expect(await store.eraseAll())
+        _ = await store.record(snapshot())
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: directory.cleanPath)
+        let erased = await store.eraseAll()
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.cleanPath)
+        #expect(!erased)
+        #expect(names().count == 1)
+    }
+
     /// Deletes for real, but only inside this test's temporary folder.
     @Test func deletesItsOwnSnapshotsAndNothingElse() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
