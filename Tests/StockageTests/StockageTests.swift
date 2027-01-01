@@ -173,6 +173,25 @@ struct CleanupDiscoveryTests {
         #expect(Set(items.map(\.name)) == ["Claude Code 2.1.9", "Claude Code 2.1.10"])
     }
 
+    @Test func listsAnOldIncompleteDownloadOnlyOnce() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "stockage-downloads-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let downloads = home.appending(path: "Downloads")
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: true)
+        for name in ["film.mp4.crdownload", "archive.zip.PART", "rapport.pdf", "app.dmg"] {
+            try Data(repeating: 1, count: 10_000).write(to: downloads.appending(path: name))
+        }
+        let context = CleanupContext(home: home, hasFullDiskAccess: false)
+        // macOS sets the date a file was added itself: move the reference date instead.
+        let later = Date.now.addingTimeInterval(100 * 24 * 3600)
+        guard case .items(let old) = CleanupCatalog.oldDownloads(context, now: later),
+              case .items(let incomplete) = CleanupCatalog.incompleteDownloads(context) else {
+            Issue.record("unavailable"); return
+        }
+        #expect(old.map(\.name) == ["rapport.pdf"])
+        #expect(Set(incomplete.map(\.name)) == ["film.mp4.crdownload", "archive.zip.PART"])
+    }
+
     @Test func removesEveryRemovalURLOfAnItem() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "stockage-remove-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
