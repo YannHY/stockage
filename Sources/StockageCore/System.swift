@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 
 package struct VolumeInfo: Sendable, Equatable {
     package var name: String
@@ -74,8 +75,19 @@ package enum Shell {
         do { try process.run() } catch {
             return Output(status: -1, stdout: "", stderr: error.localizedDescription)
         }
+        // Both pipes must be drained at once: a tool blocks as soon as one is full.
+        let errHandle = err.fileHandleForReading
+        let errBox = OSAllocatedUnfairLock(initialState: Data())
+        let errDone = DispatchSemaphore(value: 0)
+        let reader = Thread {
+            let data = errHandle.readDataToEndOfFile()
+            errBox.withLock { $0 = data }
+            errDone.signal()
+        }
+        reader.start()
         let outData = out.fileHandleForReading.readDataToEndOfFile()
-        let errData = err.fileHandleForReading.readDataToEndOfFile()
+        errDone.wait()
+        let errData = errBox.withLock { $0 }
         process.waitUntilExit()
         return Output(status: process.terminationStatus,
                       stdout: String(decoding: outData, as: UTF8.self),
