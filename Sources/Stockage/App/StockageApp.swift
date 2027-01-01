@@ -49,6 +49,8 @@ struct StockageApp: App {
                 Divider()
                 Button("Rechercher les éléments à nettoyer") { model.analyzeCleanup() }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
+                Divider()
+                Button("Effacer les relevés…") { model.isConfirmingSnapshotErasure = true }
             }
         }
     }

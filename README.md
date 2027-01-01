@@ -8,6 +8,8 @@ Une app Mac qui montre ce qui occupe votre disque et vous aide à faire de la pl
 
 ![Vue d'ensemble du disque](docs/captures/vue-ensemble.png)
 
+À partir du deuxième jour d'utilisation, elle montre aussi les dossiers qui ont le plus grossi depuis environ un mois. Pour cela, Stockage garde un relevé par jour, pendant 90 jours : la date, les noms et les tailles des dossiers de plus de 50 Mo, jamais les noms de fichiers. Ces relevés restent sur votre Mac. Pour les supprimer, choisissez « Effacer les relevés… » dans le menu Analyse.
+
 **Explorer.** Chaque dossier en un coup d'œil : plus le bloc est grand, plus il prend de place.
 
 ![Un dossier affiché en blocs proportionnels à leur taille](docs/captures/explorer.png)

@@ -5,6 +5,7 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         NavigationSplitView {
             Sidebar()
                 .navigationSplitViewColumnWidth(min: 230, ideal: 250, max: 320)
@@ -26,6 +27,12 @@ struct ContentView: View {
             Button("OK") { model.message = nil }
         } message: { message in
             Text(message.body)
+        }
+        .alert("Effacer tous les relevés ?", isPresented: $model.isConfirmingSnapshotErasure) {
+            Button("Annuler", role: .cancel) {}
+            Button("Effacer", role: .destructive) { model.eraseSnapshots() }
+        } message: {
+            Text("Stockage garde un relevé par jour pour montrer ce qui a grossi. Ces relevés restent sur ce Mac et ne contiennent que des noms et des tailles de dossiers. Vos dossiers ne sont pas touchés.")
         }
     }
 
