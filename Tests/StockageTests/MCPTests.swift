@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import StockageCLI
 @testable import StockageCore
@@ -54,6 +55,42 @@ private func makeFolder() throws -> URL {
             catch is Analyzer.StillRunning { try await Task.sleep(for: .milliseconds(10)) }
         }
         #expect(try root(#require(report)).root.items == 1)
+    }
+
+    private final class Access: Sendable {
+        let value: Mutex<Bool>
+        init(_ value: Bool) { self.value = Mutex(value) }
+    }
+
+    @Test(arguments: [true, false]) func forgetsResultsKeptWithAnotherAccess(_ first: Bool) async throws {
+        let home = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let container = home.appending(path: "Library/Containers/Exemple")
+        try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+        try Data(count: 10_000).write(to: container.appending(path: "a.bin"))
+        let access = Access(first)
+        let analyzer = Analyzer(home: home, hasFullDiskAccess: { access.value.withLock { $0 } })
+
+        for expected in [first, !first] {
+            access.value.withLock { $0 = expected }
+            let report = try root(await analyzer.run(.scan(path: home.cleanPath, depth: 1), limit: 20))
+            #expect(report.coverage.fullDiskAccess == expected)
+            #expect(report.root.items == (expected ? 2 : 1))
+            // The category that needs this access: no other tool runs here.
+            let cleanup = try #require(await analyzer.run(.cleanupList(category: "ios-backups", risk: nil), limit: 20) as? CleanupReport)
+            #expect(cleanup.fullDiskAccess == expected)
+        }
+    }
+
+    @Test func largeExpectsAFolder() async throws {
+        let folder = try makeFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let analyzer = Analyzer(home: folder)
+        let file = folder.appending(path: "sub/two.bin").cleanPath
+        await #expect(throws: ScanFailure.self) {
+            try await analyzer.run(.large(path: file, minSize: 1_000_000, kind: .all, name: nil), limit: 20)
+        }
+        #expect(try root(await analyzer.run(.scan(path: file, depth: 1), limit: 20)).root.items == 1)
     }
 
     @Test func aBiggerScanDoesNotCoverWhatItLeavesOut() {

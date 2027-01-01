@@ -476,7 +476,12 @@ package enum CleanupCatalog {
                           "Documents", "Desktop",
                           // Worktrees made by coding agents.
                           ".codex/worktrees", ".claude/worktrees", ".t3/worktrees"]
-        let roots = candidates.map { ctx.home.appending(path: $0).cleanPath }.filter { fm.fileExists(atPath: $0) }
+        // "Code" and "code" are the same folder on most disks, but not on a case-sensitive one.
+        var seen = Set<[UInt64]>()
+        let roots = candidates.map { ctx.home.appending(path: $0).cleanPath }.filter { path in
+            var info = stat()
+            return lstat(path, &info) == 0 && seen.insert([UInt64(bitPattern: Int64(info.st_dev)), info.st_ino]).inserted
+        }
         let paths = DiskScanner.findDirectories(roots: roots, maxDepth: 6) { name, path in
             let parent = (path as NSString).deletingLastPathComponent
             func sibling(_ file: String) -> Bool { fm.fileExists(atPath: parent + "/" + file) }

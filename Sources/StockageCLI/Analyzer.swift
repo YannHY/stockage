@@ -19,12 +19,14 @@ actor Analyzer {
     private struct Scan {
         let path: String
         let fileThreshold: Int64
+        let fullDiskAccess: Bool
         let started = Date.now
         let progress = ScanProgress()
         let task: Task<FileNode, Error>
 
-        init(path: String, options: ScanOptions) {
+        init(path: String, options: ScanOptions, fullDiskAccess: Bool) {
             self.path = path
+            self.fullDiskAccess = fullDiskAccess
             fileThreshold = options.fileThreshold
             let progress = progress
             task = Task.detached(priority: .userInitiated) {
@@ -35,6 +37,7 @@ actor Analyzer {
 
     private struct Search {
         let categories: Set<String>
+        let fullDiskAccess: Bool
         let started = Date.now
         let task: Task<[String: DiscoverResult], Never>
     }
@@ -42,17 +45,21 @@ actor Analyzer {
     private let home: URL
     /// How long a call may take before it throws StillRunning; nil waits for the end.
     private let patience: Duration?
+    /// Asked at each call: results kept from before a change are not used.
+    private let hasFullDiskAccess: @Sendable () -> Bool
     private var scans: [Scan] = []
     private var searches: [Search] = []
 
-    init(home: URL = FileManager.default.homeDirectoryForCurrentUser, patience: Duration? = nil) {
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser, patience: Duration? = nil,
+         hasFullDiskAccess: @escaping @Sendable () -> Bool = { Permissions.hasFullDiskAccess }) {
         self.home = home
         self.patience = patience
+        self.hasFullDiskAccess = hasFullDiskAccess
     }
 
     /// `refresh` ignores kept results.
     func run(_ command: Command, limit: Int, refresh: Bool = false) async throws -> any Report {
-        let access = Permissions.hasFullDiskAccess
+        let access = hasFullDiskAccess()
         switch command {
         case .help, .mcp:
             throw UsageError(message: "Cette commande ne produit pas de résultat.")
@@ -86,7 +93,14 @@ actor Analyzer {
                       refresh: Bool) async throws -> (FileNode, Coverage) {
         let url = URL(filePath: (path as NSString).expandingTildeInPath).resolvingSymlinksInPath()
         let target = url.cleanPath
-        guard FileManager.default.fileExists(atPath: target) else { throw ScanFailure(message: "« \(path) » n'existe pas.") }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: target, isDirectory: &isDirectory) else {
+            throw ScanFailure(message: "« \(path) » n'existe pas.")
+        }
+        // Only the large command gives a size: it lists the files of a folder.
+        guard minSize == nil || isDirectory.boolValue else {
+            throw ScanFailure(message: "« \(path) » est un fichier : indiquez un dossier.")
+        }
 
         var options = ScanOptions(home: home, hasFullDiskAccess: fullDiskAccess)
         // One tree serves both commands, unless smaller files are wanted.
@@ -101,12 +115,14 @@ actor Analyzer {
 
         scans.removeAll { -$0.started.timeIntervalSinceNow > Self.lifetime }
         if refresh { scans.removeAll { Self.contains($0.path, target) || Self.contains(target, $0.path) } }
-        let usable = scans.filter { $0.fileThreshold == options.fileThreshold && Self.covers($0.path, target) }
+        let usable = scans.filter {
+            $0.fileThreshold == options.fileThreshold && $0.fullDiskAccess == fullDiskAccess && Self.covers($0.path, target)
+        }
         for scan in usable.sorted(by: { $0.path.count > $1.path.count }) {
             // Absent when the bigger scan left this folder out, or when it is new.
             if let node = try await finish(scan).node(atPath: target) { return result(scan, node) }
         }
-        let scan = Scan(path: target, options: options)
+        let scan = Scan(path: target, options: options, fullDiskAccess: fullDiskAccess)
         scans.append(scan)
         return result(scan, try await finish(scan))
     }
@@ -141,11 +157,11 @@ actor Analyzer {
                         refresh: Bool) async throws -> ([String: DiscoverResult], Date) {
         let wanted = Set(categories.map(\.id))
         searches.removeAll { -$0.started.timeIntervalSinceNow > Self.lifetime || refresh }
-        if let search = searches.last(where: { $0.categories.isSuperset(of: wanted) }) {
+        if let search = searches.last(where: { $0.fullDiskAccess == fullDiskAccess && $0.categories.isSuperset(of: wanted) }) {
             return (try await wait(for: search.task), search.started)
         }
         let context = CleanupContext(home: home, hasFullDiskAccess: fullDiskAccess)
-        let search = Search(categories: wanted, task: Task.detached(priority: .userInitiated) {
+        let search = Search(categories: wanted, fullDiskAccess: fullDiskAccess, task: Task.detached(priority: .userInitiated) {
             await withTaskGroup(of: (String, DiscoverResult).self) { group in
                 for category in categories {
                     group.addTask { (category.id, category.discover(context)) }

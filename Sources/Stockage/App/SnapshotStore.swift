@@ -23,9 +23,9 @@ actor SnapshotStore {
     /// A failure only means there will be less to compare: it must not get in the way of the scan.
     func record(_ snapshot: FolderSnapshot) -> FolderSnapshot? {
         if let limit = calendar.date(byAdding: .day, value: -Self.lifetime, to: calendar.startOfDay(for: snapshot.date)) {
-            for file in files() where file.day < limit { Self.delete(file.url) }
+            for file in (try? files()) ?? [] where file.day < limit { Self.delete(file.url) }
         }
-        let saved = files().compactMap { file in (try? Data(contentsOf: file.url)).flatMap(FolderSnapshot.decode) }
+        let saved = ((try? files()) ?? []).compactMap { file in (try? Data(contentsOf: file.url)).flatMap(FolderSnapshot.decode) }
         let reference = snapshot.reference(among: saved, calendar: calendar)
         try? save(snapshot)
         return reference
@@ -33,7 +33,8 @@ actor SnapshotStore {
 
     /// Returns false when some snapshots could not be deleted.
     func eraseAll() -> Bool {
-        files().reduce(true) { Self.delete($1.url) && $0 }
+        guard let files = try? files() else { return false }
+        return files.reduce(true) { Self.delete($1.url) && $0 }
     }
 
     // MARK: Files
@@ -52,8 +53,14 @@ actor SnapshotStore {
     }
 
     /// Regular files named "releve-2026-03-03.json"; anything else in the folder is ignored.
-    private func files() -> [(url: URL, day: Date)] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey])) ?? []
+    /// Throws when the folder cannot be read, which is not the same as holding nothing.
+    private func files() throws -> [(url: URL, day: Date)] {
+        let urls: [URL]
+        do {
+            urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isRegularFileKey])
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        }
         return urls.compactMap { url in
             guard let match = url.lastPathComponent.wholeMatch(of: #/releve-([0-9]{4}-[0-9]{2}-[0-9]{2})\.json/#),
                   let day = try? dayStyle.parse(String(match.1)),
