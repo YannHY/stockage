@@ -126,6 +126,7 @@ package final class FileNode: Identifiable, Hashable, @unchecked Sendable {
     }
 
     /// Removes a child (after it was deleted on disk) and updates sizes up the chain.
+    /// Siblings are sorted again, because `files(minSize:)` relies on their order.
     package func remove(_ child: FileNode) {
         guard let index = children.firstIndex(where: { $0 === child }) else { return }
         children.remove(at: index)
@@ -134,6 +135,8 @@ package final class FileNode: Identifiable, Hashable, @unchecked Sendable {
         while let node = current {
             node.size -= child.size
             node.itemCount -= child.itemCount
+            // The node has its new size by now, so its parent can put it back in order.
+            node.parent?.children.sort { $0.size > $1.size }
             current = node.parent
         }
     }
