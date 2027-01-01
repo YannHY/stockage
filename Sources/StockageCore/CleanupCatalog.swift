@@ -15,6 +15,9 @@ package struct CleanupItem: Identifiable, Sendable, Hashable {
     /// What actually gets removed when it differs from `url` (several cache
     /// folders of one app, the contents of a folder that must stay).
     package var removalURLs: [URL]? = nil
+    /// The app these files belong to when it was closed during the search: they
+    /// must not be removed if it has been opened since.
+    package var closedApp: AppReference? = nil
 }
 
 package enum CleanupRisk: Sendable {
@@ -662,9 +665,12 @@ package enum CleanupCatalog {
         let running = RunningApps.current()
         return .items(items.map { entry in
             guard let url = entry.url else { return entry }
-            let name = url.lastPathComponent
-            guard running.contains(bundleID: name) || running.matches(folder: entry.name) else { return entry }
+            let app = AppReference(bundleID: url.lastPathComponent, folders: [entry.name])
             var copy = entry
+            guard running.isOpen(app) else {
+                copy.closedApp = app
+                return copy
+            }
             copy.preselected = false
             copy.detail = "App ouverte : quittez-la avant de nettoyer"
             return copy
@@ -703,7 +709,11 @@ package enum CleanupCatalog {
         let result = childItems(of: dir, minSize: 100_000, preselected: true)
         guard case .items(let items) = result else { return result }
         let limit = Date.now.addingTimeInterval(-30 * 24 * 3600)
-        return .items(items.filter { ($0.date ?? .now) < limit })
+        return .items(items.filter { ($0.date ?? .now) < limit }.map { entry in
+            var copy = entry
+            copy.closedApp = AppReference(bundleID: "com.apple.mail")
+            return copy
+        })
     }
 
     /// Chromium and Electron rebuild these folders on launch. One item per app,
@@ -730,7 +740,8 @@ package enum CleanupCatalog {
 
             // Electron apps often use a lowercase folder: "obsidian" → "Obsidian".
             let name = vendorNames[folder] ?? (folder == folder.lowercased() ? folder.prefix(1).uppercased() + folder.dropFirst() : folder)
-            let isRunning = running.matches(folder: name) || running.matches(folder: folder)
+            let owner = AppReference(folders: [name, folder])
+            let isRunning = running.isOpen(owner)
             let urls = caches.map { URL(filePath: $0, directoryHint: .isDirectory) }
             let size = urls.reduce(Int64(0)) { $0 + DiskScanner.allocatedSize(of: $1) }
             if size >= 5_000_000 {
@@ -738,13 +749,15 @@ package enum CleanupCatalog {
                                          detail: isRunning ? "App ouverte : quittez-la avant de nettoyer"
                                                            : "\(urls.count) dossier\(urls.count > 1 ? "s" : "") de cache",
                                          url: app, size: size, date: nil, payload: nil,
-                                         preselected: !isRunning, removalURLs: urls))
+                                         preselected: !isRunning, removalURLs: urls, closedApp: isRunning ? nil : owner))
             }
             for path in model {
                 let url = URL(filePath: path, directoryHint: .isDirectory)
-                items.append(item(url, name: "\(name) — modèle d'IA local",
-                                  detail: "Gemini Nano, retéléchargé si une fonction d'IA de Chrome le demande",
-                                  preselected: false))
+                var entry = item(url, name: "\(name) — modèle d'IA local",
+                                 detail: "Gemini Nano, retéléchargé si une fonction d'IA de Chrome le demande",
+                                 preselected: false)
+                entry.closedApp = isRunning ? nil : owner
+                items.append(entry)
             }
         }
 
@@ -756,10 +769,13 @@ package enum CleanupCatalog {
                 let bundleID = String(url.lastPathComponent.dropLast(".code_sign_clone".count))
                 let appName = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?
                     .deletingPathExtension().lastPathComponent ?? bundleID
-                let isRunning = running.contains(bundleID: bundleID)
-                items.append(item(url, name: "\(appName) — copies de vérification",
-                                  detail: isRunning ? "App ouverte : quittez-la avant de nettoyer" : "Copies de l'app gardées par macOS",
-                                  preselected: !isRunning))
+                let owner = AppReference(bundleID: bundleID)
+                let isRunning = running.isOpen(owner)
+                var entry = item(url, name: "\(appName) — copies de vérification",
+                                 detail: isRunning ? "App ouverte : quittez-la avant de nettoyer" : "Copies de l'app gardées par macOS",
+                                 preselected: !isRunning)
+                entry.closedApp = isRunning ? nil : owner
+                items.append(entry)
             }
         }
         return .items(items.filter { ($0.size ?? 0) >= 5_000_000 }.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
@@ -783,11 +799,12 @@ package enum CleanupCatalog {
                   !contents.isEmpty else { continue }
             let size = DiskScanner.allocatedSize(of: caches)
             guard size >= 5_000_000 else { continue }
-            let isRunning = running.contains(bundleID: bundleID)
+            let owner = AppReference(bundleID: bundleID)
+            let isRunning = running.isOpen(owner)
             items.append(CleanupItem(id: "container:" + bundleID, name: prettyBundleName(container),
                                      detail: isRunning ? "App ouverte : quittez-la avant de nettoyer" : bundleID,
                                      url: caches, size: size, date: nil, payload: nil,
-                                     preselected: !isRunning, removalURLs: contents))
+                                     preselected: !isRunning, removalURLs: contents, closedApp: isRunning ? nil : owner))
         }
         return .items(items.sorted { ($0.size ?? 0) > ($1.size ?? 0) })
     }
