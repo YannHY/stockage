@@ -110,6 +110,7 @@ final class AppModel {
 
     let home = FileManager.default.homeDirectoryForCurrentUser
     let cleanup = CleanupModel()
+    let updates = UpdateChecker()
     let explorer: ExplorerModel
 
     var section: SidebarItem = .overview
@@ -196,6 +197,22 @@ final class AppModel {
         scanHome()
         measureApplications()
         analyzeCleanup()
+        Task { await updates.checkAtLaunch() }
+    }
+
+    /// Asked from the menu: always answers, unlike the check at launch.
+    func checkForUpdates() {
+        Task {
+            switch await updates.check() {
+            case .available:
+                section = .overview
+            case .upToDate:
+                message = UserMessage(title: "Stockage est à jour", body: updates.current.map { "Vous utilisez la version \($0)." } ?? "")
+            case .failed:
+                message = UserMessage(title: "Impossible de vérifier les mises à jour",
+                                      body: "Vérifiez votre connexion à Internet, puis réessayez.")
+            }
+        }
     }
 
     func appDidBecomeActive() {
