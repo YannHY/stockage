@@ -152,6 +152,10 @@ final class AppModel {
     init() {
         explorer = ExplorerModel(url: home)
         explorer.knownSize = { [weak self] path in self?.knownSize(atPath: path) }
+        explorer.excludedPaths = { [weak self] in
+            guard let self else { return [] }
+            return ScanOptions(home: self.home, hasFullDiskAccess: self.hasFullDiskAccess).excludedPaths
+        }
     }
 
     var isScanning: Bool { scanState == .scanning }
@@ -219,6 +223,8 @@ final class AppModel {
         let access = Permissions.hasFullDiskAccess
         if access != hasFullDiskAccess {
             hasFullDiskAccess = access
+            // Not the same folders are measured any more.
+            scanHome()
             analyzeCleanup()
         }
         refreshVolumes()
@@ -424,6 +430,7 @@ final class AppModel {
             let report = await cleanup.clean(plan, permanently: permanently)
             refreshVolumes()
             treeIsStale = true
+            explorer.cleanupDidFinish()
             let freed = max(0, (volume?.availableForImportantUsage ?? 0) - (before?.availableForImportantUsage ?? 0))
 
             message = UserMessage(title: report.failures.isEmpty ? "Nettoyage terminé" : "Nettoyage terminé avec des erreurs",

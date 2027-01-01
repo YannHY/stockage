@@ -33,6 +33,8 @@ final class ExplorerModel {
 
     /// Sizes already known from a full scan, by absolute path.
     @ObservationIgnored var knownSize: ((String) -> Int64?)?
+    /// Folders left out of the sizes, as in the full scan: see ScanOptions.
+    @ObservationIgnored var excludedPaths: () -> Set<String> = { [] }
     @ObservationIgnored private var cache: [String: Int64] = [:]
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var token: ScanProgress?
@@ -113,9 +115,23 @@ final class ExplorerModel {
         load(useKnownSizes: false)
     }
 
-    /// Called when a full scan finishes: fills in sizes that are still missing.
+    /// Called when a full scan finishes: its sizes replace the ones measured before.
     func scanDidFinish() {
-        if items.contains(where: { $0.isDirectory && $0.size == nil }) { load() }
+        cache = cache.filter { knownSize?($0.key) == nil }
+        if items.contains(where: { $0.isDirectory && $0.size == nil }) {
+            load()
+        } else {
+            // In place, to keep the selection.
+            for index in items.indices where items[index].isDirectory {
+                if let size = knownSize?(items[index].url.cleanPath) { items[index].size = size }
+            }
+        }
+    }
+
+    /// Called after a cleanup, which may have removed files anywhere.
+    func cleanupDidFinish() {
+        cache = [:]
+        load()
     }
 
     /// Called after items were moved to the Trash, wherever they were.
@@ -144,6 +160,7 @@ final class ExplorerModel {
         let target = url
         let token = ScanProgress()
         self.token = token
+        let excluded = excludedPaths()
         items = []
         selection = []
         error = nil
@@ -174,7 +191,7 @@ final class ExplorerModel {
                 var iterator = queue.makeIterator()
                 for _ in 0..<4 {
                     guard let next = iterator.next() else { break }
-                    group.addTask { (next, await Self.measure(next, token)) }
+                    group.addTask { (next, await Self.measure(next, excluded, token)) }
                 }
                 for await (measured, size) in group {
                     if Task.isCancelled {
@@ -187,7 +204,7 @@ final class ExplorerModel {
                     }
                     self.pending -= 1
                     if let next = iterator.next() {
-                        group.addTask { (next, await Self.measure(next, token)) }
+                        group.addTask { (next, await Self.measure(next, excluded, token)) }
                     }
                 }
             }
@@ -197,8 +214,10 @@ final class ExplorerModel {
         }
     }
 
-    nonisolated private static func measure(_ url: URL, _ token: ScanProgress) async -> Int64 {
-        await Task.detached(priority: .utility) { DiskScanner.allocatedSize(of: url, cancel: token) }.value
+    nonisolated private static func measure(_ url: URL, _ excluded: Set<String>, _ token: ScanProgress) async -> Int64 {
+        await Task.detached(priority: .utility) {
+            DiskScanner.allocatedSize(of: url, excludedPaths: excluded, cancel: token)
+        }.value
     }
 
     nonisolated private static func list(_ url: URL) -> Result<[ExplorerItem], Error> {
