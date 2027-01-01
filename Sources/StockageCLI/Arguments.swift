@@ -96,8 +96,10 @@ struct Arguments: Equatable {
                 }
                 minSize = value
             }
+            // An empty name means no filter: no file name contains an empty text.
+            let name = take("--name").flatMap { $0.isEmpty ? nil : $0 }
             command = .large(path: words.isEmpty ? "~" : words.removeFirst(), minSize: minSize,
-                             kind: try choice("--type", kinds) ?? .all, name: take("--name"))
+                             kind: try choice("--type", kinds) ?? .all, name: name)
         case "cleanup":
             guard words.first == "list" else {
                 throw UsageError(message: "Seule la commande « cleanup list » existe : le nettoyage se fait dans l'app.")
