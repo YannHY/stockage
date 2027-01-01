@@ -102,3 +102,5 @@ cd stockage
 ## Licence
 
 Stockage est un logiciel libre, créé par Yann Houry et diffusé sous licence [GNU GPL version 3](LICENSE) ou toute version ultérieure. Vous pouvez l'utiliser, l'étudier, le modifier et le redistribuer, à condition de diffuser vos versions modifiées sous la même licence, avec leur code source.
+
+Stockage est fourni en l'état, sans aucune garantie. Dans les limites permises par la loi, son auteur décline toute responsabilité en cas de dommage lié à son utilisation, y compris la perte de données. L'app supprime des fichiers : vérifiez ce que vous avez sélectionné avant de confirmer un nettoyage et gardez une sauvegarde à jour. Les conditions complètes figurent aux articles 15 et 16 de la [licence](LICENSE).
