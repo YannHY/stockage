@@ -104,13 +104,16 @@ package struct RunningApps: Sendable {
         var pids = [pid_t](repeating: 0, count: Int(max(0, proc_listallpids(nil, 0))) + 64)
         let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
         let apps = pids.prefix(Int(max(0, count))).compactMap(NSRunningApplication.init(processIdentifier:))
-        var keys: Set<String> = []
-        for app in apps {
-            let candidates = [app.localizedName, app.bundleURL?.deletingPathExtension().lastPathComponent,
-                              app.bundleIdentifier?.split(separator: ".").last.map(String.init)]
-            keys.formUnion(candidates.compactMap { $0.map(normalize) }.filter { $0.count >= 4 })
+        let names = apps.flatMap { app in
+            [app.localizedName, app.bundleURL?.deletingPathExtension().lastPathComponent,
+             app.bundleIdentifier?.split(separator: ".").last.map(String.init)].compactMap { $0 }
         }
-        return RunningApps(bundleIDs: Set(apps.compactMap(\.bundleIdentifier).map { $0.lowercased() }), keys: keys)
+        return RunningApps(bundleIDs: Set(apps.compactMap(\.bundleIdentifier).map { $0.lowercased() }), keys: keys(for: names))
+    }
+
+    /// Short names are kept too: `matches` only compares them as a whole.
+    static func keys(for names: [String]) -> Set<String> {
+        Set(names.map(normalize).filter { !$0.isEmpty })
     }
 
     package static func normalize(_ name: String) -> String {
@@ -121,10 +124,11 @@ package struct RunningApps: Sendable {
 
     /// Loose on purpose: a false match only leaves a cache unselected.
     /// "t3code-v2" matches T3 Code, "Google" matches Google Chrome.
+    /// Under 4 characters, only the same name matches: "Arc" is not "Archives".
     package func matches(folder: String) -> Bool {
         let name = Self.normalize(folder)
         guard name.count >= 4 else { return keys.contains(name) }
-        return keys.contains { $0 == name || name.hasPrefix($0) || $0.hasPrefix(name) }
+        return keys.contains { $0 == name || ($0.count >= 4 && name.hasPrefix($0)) || $0.hasPrefix(name) }
     }
 }
 
