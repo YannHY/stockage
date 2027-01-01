@@ -686,7 +686,7 @@ package enum CleanupCatalog {
             }
         if !old.isEmpty {
             items.append(CleanupItem(id: "system-diagnostics", name: "Rapports de diagnostic du système",
-                                     detail: "\(old.count) rapports de plus de 7 jours · /Library/Logs/DiagnosticReports",
+                                     detail: "\(old.count) rapport\(old.count > 1 ? "s" : "") de plus de 7 jours · /Library/Logs/DiagnosticReports",
                                      url: reports, size: old.reduce(0) { $0 + $1.1 }, date: nil, payload: nil,
                                      preselected: true, removalURLs: old.map(\.0)))
         }

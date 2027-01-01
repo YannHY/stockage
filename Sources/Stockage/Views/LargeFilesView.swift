@@ -107,7 +107,7 @@ struct LargeFilesView: View {
         let selectedTotal = selected.reduce(Int64(0)) { $0 + $1.size }
         return HStack {
             Text(selected.isEmpty
-                 ? "\(rows.count.formatted()) fichiers · \(total.bytes)"
+                 ? "\(rows.count.formatted()) fichier\(rows.count > 1 ? "s" : "") · \(total.bytes)"
                  : "\(selected.count) sélectionné\(selected.count > 1 ? "s" : "") · \(selectedTotal.bytes)")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
