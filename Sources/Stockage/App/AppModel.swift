@@ -418,9 +418,13 @@ final class AppModel {
             }
             if !report.failures.isEmpty {
                 lines.append("Non nettoyés :\n" + report.failures.prefix(12).joined(separator: "\n"))
-                if report.failures.count > 12 { lines.append("… et \(report.failures.count - 12) autres.") }
+                let others = report.failures.count - 12
+                if others > 0 { lines.append("… et \(others) autre\(others > 1 ? "s" : "").") }
             }
-            if lines.isEmpty { lines.append("\(report.cleanedIDs.count) éléments nettoyés.") }
+            if lines.isEmpty {
+                let count = report.cleanedIDs.count
+                lines.append("\(count) élément\(count > 1 ? "s" : "") nettoyé\(count > 1 ? "s" : "").")
+            }
             message = UserMessage(title: report.failures.isEmpty ? "Nettoyage terminé" : "Nettoyage terminé avec des erreurs",
                                   body: lines.joined(separator: "\n\n"))
             analyzeCleanup()

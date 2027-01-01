@@ -173,7 +173,8 @@ private struct CategoryRow: View {
                         ItemRow(item: item, isSelected: binding(for: item))
                     }
                     if items.count > 300 {
-                        Text("… et \(items.count - 300) autres éléments")
+                        let others = items.count - 300
+                        Text("… et \(others) autre\(others > 1 ? "s" : "") élément\(others > 1 ? "s" : "")")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(8)
