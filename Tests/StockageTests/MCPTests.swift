@@ -140,6 +140,7 @@ private func makeFolder() throws -> URL {
             ["path": "-odd", "min": "1G", "type": "video", "name": "--x", "limit": 5, "refresh": true])
         #expect(large == Arguments(command: .large(path: "-odd", minSize: 1_000_000_000, kind: .video, name: "--x"), limit: 5))
         #expect(refresh)
+        #expect(try #require(tools["large"]).parse(["name": ""]).0 == #require(tools["large"]).parse([:]).0)
         #expect(try #require(tools["cleanup_list"]).parse(["risk": "safe"]).0.command == .cleanupList(category: nil, risk: .safe))
     }
 }

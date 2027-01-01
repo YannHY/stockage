@@ -215,6 +215,8 @@ struct CleanupDiscoveryTests {
             == Arguments(command: .scan(path: "/tmp", depth: 3), json: true, limit: 5))
         #expect(try Arguments.parse(["large", "--min", "1,5G", "--type", "video", "--name", "clip"]).command
             == .large(path: "~", minSize: 1_500_000_000, kind: .video, name: "clip"))
+        #expect(try Arguments.parse(["large", "--name="]) == Arguments.parse(["large"]))
+        #expect(try Arguments.parse(["large", "--name", ""]) == Arguments.parse(["large"]))
         #expect(try Arguments.parse(["cleanup", "list", "--risk", "safe"]).command == .cleanupList(category: nil, risk: .safe))
         #expect(try Arguments.parse(["scan", "--", "-odd"]).command == .scan(path: "-odd", depth: 1))
     }
