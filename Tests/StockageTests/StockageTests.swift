@@ -206,6 +206,31 @@ struct CleanupDiscoveryTests {
     }
 }
 
+@Suite struct RunningAppsTests {
+    private func running(_ names: String...) -> RunningApps {
+        RunningApps(bundleIDs: [], keys: RunningApps.keys(for: names))
+    }
+
+    @Test func shortNamesMatchOnlyAsAWhole() {
+        #expect(running("Arc").matches(folder: "Arc"))
+        #expect(running("Arc").matches(folder: "arc"))
+        #expect(!running("Arc").matches(folder: "Archives"))
+        #expect(!running("Archives").matches(folder: "Arc"))
+    }
+
+    @Test func longerNamesMatchByPrefix() {
+        #expect(running("T3 Code").matches(folder: "t3code-v2"))
+        #expect(running("Google Chrome").matches(folder: "Google"))
+        #expect(!running("Google Chrome").matches(folder: "Obsidian"))
+    }
+
+    @Test func emptyNamesMatchNothing() {
+        #expect(RunningApps.keys(for: ["", "—"]).isEmpty)
+        #expect(!running("", "Arc").matches(folder: "—"))
+        #expect(!running("", "Arc").matches(folder: "Obsidian"))
+    }
+}
+
 @Suite struct CommandLineTests {
     @Test func parsesCommands() throws {
         #expect(try Arguments.parse([]).command == .help)
