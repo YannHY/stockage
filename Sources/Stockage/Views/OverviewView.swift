@@ -8,6 +8,7 @@ struct OverviewView: View {
         let categories = model.categories
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
+                updateBanner
                 if let volume = model.volume { diskCard(volume, categories: categories) }
                 if !model.hasFullDiskAccess { FullDiskAccessBanner() }
                 cleanupSuggestion
@@ -38,6 +39,28 @@ struct OverviewView: View {
                 }
                 .help("Réanalyser le disque et les éléments à nettoyer")
             }
+        }
+    }
+
+    // MARK: Update
+
+    @ViewBuilder
+    private var updateBanner: some View {
+        if let version = model.updates.available, let current = model.updates.current {
+            HStack(spacing: 14) {
+                IconSquare(symbol: "arrow.down.circle.fill", color: .blue, size: 34)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Stockage \(version.description) est disponible").font(.headline)
+                    Text("Vous utilisez la version \(current.description).")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Link("Voir sur GitHub", destination: UpdateChecker.releasesPage)
+                    .buttonStyle(.bordered)
+            }
+            .padding(16)
+            .card()
         }
     }
 

@@ -12,7 +12,7 @@ Stockage est une app Mac (macOS 15 minimum) en Swift 6 et SwiftUI, sans dépenda
 - Ne jamais lancer un nettoyage réel, ni depuis l'app, ni par un test, ni par un script : pas d'appel à `CleanupExecutor.run` ou `FileOps.remove` sur autre chose qu'un dossier temporaire créé pour le test, et jamais les actions corbeille, simulateurs, instantanés, Docker ou Homebrew.
 - La commande et le MCP restent en lecture seule. Tout code qui supprime reste dans `Sources/Stockage`.
 - Ne pas toucher sans demande explicite dans l'issue : ce qui est supprimé ou présélectionné, les niveaux « Sans risque » et « À vérifier », les confirmations, les identifiants d'app, la signature, `Resources/Info.plist`, `scripts/release-dmg.sh` et `LICENSE`.
-- Ne rien ajouter qui envoie des données hors du Mac.
+- Ne rien ajouter qui envoie des données hors du Mac. Seule exception : la vérification des mises à jour de l'app (`Sources/Stockage/App/UpdateChecker.swift`), désactivée par défaut, qui demande à GitHub le numéro de la dernière version sans rien transmettre sur le Mac ou ses fichiers.
 
 ## Le dépôt est public
 

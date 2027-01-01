@@ -27,6 +27,10 @@ struct StockageApp: App {
         }
         .defaultSize(width: 1200, height: 780)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Rechercher les mises à jour…") { model.checkForUpdates() }
+                    .disabled(model.updates.isChecking)
+            }
             CommandMenu("Aller") {
                 Button("Précédent") { model.explorer.goBack() }
                     .keyboardShortcut("[")
@@ -52,6 +56,10 @@ struct StockageApp: App {
                 Divider()
                 Button("Effacer les relevés…") { model.isConfirmingSnapshotErasure = true }
             }
+        }
+        Settings {
+            SettingsView()
+                .environment(model)
         }
     }
 }

@@ -87,6 +87,10 @@ Pour tout mesurer, accordez l'accès complet au disque à l'app qui lance l'agen
 
 Stockage fonctionne à partir de macOS 15, sur Apple silicon et Intel.
 
+Pour savoir si une nouvelle version existe, choisissez « Rechercher les mises à jour… » dans le menu Stockage. Vous pouvez aussi activer une vérification automatique dans les réglages de l'app : elle a lieu au lancement, une fois par jour au plus. Elle est désactivée par défaut.
+
+Stockage demande alors à GitHub le numéro de la dernière version. GitHub voit votre adresse IP, comme lorsque vous visitez son site, mais Stockage n'envoie rien sur vos fichiers ni sur votre Mac. C'est la seule connexion à Internet de l'app, qui ne télécharge et n'installe rien elle-même.
+
 Pour compiler l'app vous-même :
 
 ```sh
