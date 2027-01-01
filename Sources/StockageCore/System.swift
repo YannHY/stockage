@@ -15,7 +15,6 @@ package struct VolumeInfo: Sendable, Equatable {
     package var used: Int64 { max(0, total - availableForImportantUsage) }
     /// Everything physically on the disk right now, purgeable data included.
     package var occupied: Int64 { max(0, total - available) }
-    package var usedFraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
 
     package static func read(_ url: URL = URL(filePath: "/")) -> VolumeInfo? {
         let keys: Set<URLResourceKey> = [.volumeLocalizedNameKey, .volumeTotalCapacityKey,

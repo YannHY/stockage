@@ -310,7 +310,6 @@ package enum CleanupCatalog {
             let udid: String
             let name: String
             let isAvailable: Bool?
-            let dataPath: String?
             let lastBootedAt: String?
         }
         let devices: [String: [Device]]

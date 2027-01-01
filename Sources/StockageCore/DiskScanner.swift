@@ -23,10 +23,8 @@ package struct ScanOptions: Sendable {
 package final class ScanProgress: Sendable {
     package struct Snapshot: Sendable, Equatable {
         package var files = 0
-        package var directories = 0
         package var bytes: Int64 = 0
         package var errors = 0
-        package var currentPath = ""
 
         package init() {}
     }
@@ -40,13 +38,11 @@ package final class ScanProgress: Sendable {
     package var isCancelled: Bool { cancelled.load(ordering: .relaxed) }
     package func cancel() { cancelled.store(true, ordering: .relaxed) }
 
-    package func add(files: Int, directories: Int, bytes: Int64, errors: Int, currentPath: String) {
+    package func add(files: Int, bytes: Int64, errors: Int) {
         state.withLock {
             $0.files += files
-            $0.directories += directories
             $0.bytes += bytes
             $0.errors += errors
-            if !currentPath.isEmpty { $0.currentPath = currentPath }
         }
     }
 }
@@ -131,9 +127,8 @@ package enum DiskScanner {
             var stack: [DirectoryBuilder] = []
             var result: FileNode?
             var seenInodes = Set<UInt64>()
-            var pendingFiles = 0, pendingDirs = 0, pendingErrors = 0, pendingEntries = 0
+            var pendingFiles = 0, pendingErrors = 0, pendingEntries = 0
             var pendingBytes: Int64 = 0
-            var lastDirectory = ""
 
             func finalizeTop() {
                 let builder = stack.removeLast()
@@ -143,9 +138,8 @@ package enum DiskScanner {
             }
 
             func flush() {
-                progress.add(files: pendingFiles, directories: pendingDirs, bytes: pendingBytes,
-                             errors: pendingErrors, currentPath: lastDirectory)
-                pendingFiles = 0; pendingDirs = 0; pendingErrors = 0; pendingBytes = 0; pendingEntries = 0
+                progress.add(files: pendingFiles, bytes: pendingBytes, errors: pendingErrors)
+                pendingFiles = 0; pendingErrors = 0; pendingBytes = 0; pendingEntries = 0
             }
 
             while let entry = fts_read(fts) {
@@ -171,8 +165,6 @@ package enum DiskScanner {
                         fts_set(fts, entry, FTS_SKIP)
                     }
                     stack.append(builder)
-                    pendingDirs += 1
-                    lastDirectory = path
 
                 case FTS_DP, FTS_DNR:
                     if info == FTS_DNR { pendingErrors += 1 }
