@@ -418,32 +418,16 @@ final class AppModel {
         cleanup.analyze(CleanupContext(home: home, hasFullDiskAccess: hasFullDiskAccess))
     }
 
-    func runCleanup(permanently: Bool) {
+    func runCleanup(_ plan: CleanupPlan, permanently: Bool) {
         Task {
             let before = VolumeInfo.read()
-            let report = await cleanup.clean(permanently: permanently)
+            let report = await cleanup.clean(plan, permanently: permanently)
             refreshVolumes()
             treeIsStale = true
             let freed = max(0, (volume?.availableForImportantUsage ?? 0) - (before?.availableForImportantUsage ?? 0))
 
-            var lines: [String] = []
-            if report.usedTrash {
-                lines.append("\(report.cleanedBytes.bytes) déplacés vers la corbeille. Videz-la pour récupérer cet espace.")
-            }
-            if freed > 0 {
-                lines.append("Espace disque récupéré : \(freed.bytes).")
-            }
-            if !report.failures.isEmpty {
-                lines.append("Non nettoyés :\n" + report.failures.prefix(12).joined(separator: "\n"))
-                let others = report.failures.count - 12
-                if others > 0 { lines.append("… et \(others) autre\(others > 1 ? "s" : "").") }
-            }
-            if lines.isEmpty {
-                let count = report.cleanedIDs.count
-                lines.append("\(count) élément\(count > 1 ? "s" : "") nettoyé\(count > 1 ? "s" : "").")
-            }
             message = UserMessage(title: report.failures.isEmpty ? "Nettoyage terminé" : "Nettoyage terminé avec des erreurs",
-                                  body: lines.joined(separator: "\n\n"))
+                                  body: report.summary(freed: freed))
             analyzeCleanup()
         }
     }

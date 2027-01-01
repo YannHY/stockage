@@ -4,6 +4,7 @@ import SwiftUI
 struct CleanupView: View {
     @Environment(AppModel.self) private var model
     @State private var confirming = false
+    @State private var plan: CleanupPlan?
 
     var body: some View {
         let cleanup = model.cleanup
@@ -45,16 +46,16 @@ struct CleanupView: View {
                 .help("Rechercher à nouveau les éléments à nettoyer")
             }
         }
-        .confirmationDialog(confirmationTitle, isPresented: $confirming, titleVisibility: .visible) {
-            if cleanup.selectionHasRemovableItems {
-                Button("Mettre à la corbeille") { model.runCleanup(permanently: false) }
-                Button("Supprimer définitivement", role: .destructive) { model.runCleanup(permanently: true) }
+        .confirmationDialog(plan?.title ?? "", isPresented: $confirming, titleVisibility: .visible, presenting: plan) { plan in
+            if plan.hasRemovableItems {
+                Button("Mettre à la corbeille") { model.runCleanup(plan, permanently: false) }
+                Button("Supprimer définitivement", role: .destructive) { model.runCleanup(plan, permanently: true) }
             } else {
-                Button("Nettoyer", role: .destructive) { model.runCleanup(permanently: true) }
+                Button("Nettoyer", role: .destructive) { model.runCleanup(plan, permanently: true) }
             }
             Button("Annuler", role: .cancel) {}
-        } message: {
-            Text(confirmationMessage)
+        } message: { plan in
+            Text(plan.message)
         }
     }
 
@@ -81,6 +82,7 @@ struct CleanupView: View {
                 Text("Nettoyage…").foregroundStyle(.secondary)
             }
             Button {
+                plan = cleanup.plan
                 confirming = true
             } label: {
                 Text("Nettoyer…").frame(minWidth: 90)
@@ -94,27 +96,14 @@ struct CleanupView: View {
         .padding(.vertical, 12)
         .animation(.default, value: cleanup.selectedSize)
     }
-
-    private var confirmationTitle: String {
-        let cleanup = model.cleanup
-        return "Nettoyer \(cleanup.selectedCount) élément\(cleanup.selectedCount > 1 ? "s" : "") (\(cleanup.selectedSize.bytes)) ?"
-    }
-
-    private var confirmationMessage: String {
-        let cleanup = model.cleanup
-        var parts: [String] = []
-        if cleanup.selectionHasRemovableItems {
-            parts.append("Les fichiers mis à la corbeille restent récupérables, mais l'espace n'est libéré qu'une fois la corbeille vidée.")
-        }
-        if cleanup.selectionHasPermanentActions {
-            parts.append("La corbeille, les simulateurs et leurs runtimes, les instantanés et Docker sont nettoyés définitivement.")
-        }
-        return parts.joined(separator: " ")
-    }
 }
 
 private struct CategoryRow: View {
+    /// Rows are added by that many, so that a huge list opens at once.
+    private static let pageSize = 300
+
     @Environment(AppModel.self) private var model
+    @State private var shownCount = pageSize
     let category: CleanupCategory
 
     var body: some View {
@@ -169,15 +158,19 @@ private struct CategoryRow: View {
 
             if isExpanded {
                 VStack(spacing: 0) {
-                    ForEach(items.prefix(300)) { item in
+                    ForEach(items.prefix(shownCount)) { item in
                         ItemRow(item: item, isSelected: binding(for: item))
                     }
-                    if items.count > 300 {
-                        let others = items.count - 300
-                        Text("… et \(others) autre\(others > 1 ? "s" : "") élément\(others > 1 ? "s" : "")")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(8)
+                    if items.count > shownCount {
+                        let others = items.count - shownCount
+                        HStack(spacing: 10) {
+                            Text("… et \(others) autre\(others > 1 ? "s" : "") élément\(others > 1 ? "s" : "")")
+                                .foregroundStyle(.secondary)
+                            Button("Afficher la suite") { shownCount += Self.pageSize }
+                        }
+                        .font(.caption)
+                        .controlSize(.small)
+                        .padding(8)
                     }
                 }
                 .padding(.leading, 74)

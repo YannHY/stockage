@@ -112,11 +112,11 @@ struct OverviewView: View {
     @ViewBuilder
     private var cleanupSuggestion: some View {
         let cleanup = model.cleanup
-        if !cleanup.isAnalyzing, cleanup.selectedSize > 1_000_000_000 {
+        if !cleanup.isAnalyzing, cleanup.safeSelectedSize > 1_000_000_000 {
             HStack(spacing: 14) {
                 IconSquare(symbol: "sparkles", color: .pink, size: 34)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("\(cleanup.selectedSize.bytes) récupérables sans risque").font(.headline)
+                    Text("\(cleanup.safeSelectedSize.bytes) récupérables sans risque").font(.headline)
                     Text("Caches, journaux et fichiers de développement régénérables.")
                         .font(.callout)
                         .foregroundStyle(.secondary)

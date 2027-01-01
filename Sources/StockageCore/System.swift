@@ -102,6 +102,13 @@ package enum Shell {
     }
 }
 
+/// What tells which app some caches belong to.
+package struct AppReference: Sendable, Hashable {
+    package var bundleID: String?
+    /// Names to compare loosely with the open apps.
+    package var folders: [String] = []
+}
+
 /// Apps open right now: their caches are left unselected, as deleting files
 /// under a running app can make it misbehave.
 package struct RunningApps: Sendable {
@@ -133,6 +140,10 @@ package struct RunningApps: Sendable {
     }
 
     package func contains(bundleID: String) -> Bool { bundleIDs.contains(bundleID.lowercased()) }
+
+    package func isOpen(_ app: AppReference) -> Bool {
+        app.bundleID.map(contains) == true || app.folders.contains(where: matches)
+    }
 
     /// Loose on purpose: a false match only leaves a cache unselected.
     /// "t3code-v2" matches T3 Code, "Google" matches Google Chrome.
